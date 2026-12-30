@@ -2,6 +2,9 @@ package com.aperture.app.data.addon
 
 import com.aperture.app.data.network.TrackerBlocker
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.InetAddress
 import java.net.URLEncoder
@@ -274,6 +277,23 @@ data class AddonProviderEntry(
     val requiresReferer: Boolean = false,
     val sha256: String = "",
 ) {
+    val isCatalogCapableForHome: Boolean
+        get() {
+            if (!isEnabled) return false
+            val caps = capabilities.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+            val hasCatalogCap = "catalog" in caps || "home" in caps || "browse" in caps
+            val onlyNonCatalogCaps = caps.isNotEmpty() && !hasCatalogCap &&
+                caps.all { it == "stream" || it == "streams" || it == "subtitles" || it == "subtitle" || it == "embed" }
+            if (onlyNonCatalogCaps) return false
+            if (homeRows.isNotEmpty() || hasCatalogCap) return true
+            val fmt = format.trim().lowercase(Locale.ROOT)
+            val scriptFmt = scriptFormat.trim().lowercase(Locale.ROOT)
+            return fmt == "cs3" ||
+                fmt == "js" ||
+                fmt == "m3u" ||
+                scriptFmt in setOf("nuvio", "sora", "seanime", "zangetsu", "lnreader")
+        }
+
     fun displayFormatBadge(parentEcosystem: AddonEcosystem = AddonEcosystem.OTHERS): String {
         val clean = format.trim().lowercase(Locale.ROOT)
         if (clean.isEmpty()) return ""
@@ -406,6 +426,23 @@ data class AddonManifest(
 
     val isIptvM3u: Boolean
         get() = type.equals(TYPE_IPTV_M3U, ignoreCase = true)
+
+    /**
+     * Whether this addon manifest can genuinely supply browsable Home catalog items.
+     * Stream-only addons (e.g., Stremio addons with empty catalogs, pure REST_EMBED,
+     * or PROVIDER_REPO manifests whose enabled providers lack catalog support) return false.
+     */
+    val isCatalogCapableForHome: Boolean
+        get() = when {
+            isDirectRestCatalog -> true
+            isStremioHttp -> stremioCatalogs.isNotEmpty()
+            isProviderRepo -> providers.any { it.isCatalogCapableForHome }
+            isIptvM3u -> true
+            else -> homeRows.isNotEmpty() ||
+                endpoints.homePath.isNotBlank() ||
+                endpoints.trendingPath.isNotBlank() ||
+                endpoints.popularPath.isNotBlank()
+        }
 
     val supportsStremioStream: Boolean
         get() = isStremioHttp && (
@@ -631,6 +668,77 @@ object AddonHubConfig {
         return selectPreferredDirectCatalogAddon(direct, activeCatalogAddonId)
             ?: redesign
             ?: enabled.first()
+    }
+
+    /**
+     * Returns true when [id] refers to either a built-in virtual catalog or an installed,
+     * globally enabled addon that can genuinely supply Home catalog items.
+     */
+    fun isEligibleHomeSourceId(
+        id: String,
+        installedAddons: List<InstalledAddon>,
+    ): Boolean {
+        val clean = id.trim()
+        if (clean.isEmpty()) return false
+        if (isBuiltInCatalog(clean)) return true
+        return installedAddons.any {
+            it.isEnabled && it.manifest.id == clean && it.manifest.isCatalogCapableForHome
+        }
+    }
+
+    /**
+     * Computes the effective Home catalog source IDs without mutating saved preferences
+     * or `InstalledAddon.isEnabled`. Disabled/uninstalled/stream-only addons are excluded
+     * dynamically so re-enabling them later restores their prior Home selection.
+     */
+    fun resolveEffectiveHomeSourceIds(
+        savedIds: Set<String>,
+        installedAddons: List<InstalledAddon>,
+    ): Set<String> = savedIds
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && isEligibleHomeSourceId(it, installedAddons) }
+        .toCollection(LinkedHashSet())
+
+    /**
+     * One-time migration from legacy single-source preferences when
+     * `home_feed_source_ids_json` has never been written.
+     * Never enables a disabled addon and ignores stream-only or uninstalled addons.
+     */
+    fun migrateLegacyHomeSourceIds(
+        activeHomeAddonId: String,
+        activeCatalogAddonId: String,
+        homeCatalogMode: String,
+        installedAddons: List<InstalledAddon>,
+    ): Set<String> {
+        val cleanMode = homeCatalogMode.trim()
+        if (cleanMode.isNotEmpty() && isBuiltInCatalog(cleanMode)) {
+            return linkedSetOf(cleanMode)
+        }
+        val candidates = listOf(activeHomeAddonId.trim(), activeCatalogAddonId.trim())
+            .filter { it.isNotEmpty() }
+        val firstEligible = candidates.firstOrNull { isEligibleHomeSourceId(it, installedAddons) }
+        return if (firstEligible != null) linkedSetOf(firstEligible) else emptySet()
+    }
+
+    fun encodeHomeFeedSourceIds(ids: Set<String>): String {
+        val normalized = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        return Json.encodeToString(ListSerializer(String.serializer()), normalized)
+    }
+
+    /**
+     * Returns `null` when the DataStore key is completely unset (so callers can run the
+     * one-time legacy migration). Returns `emptySet()` for an explicitly saved empty list
+     * (`"[]"`) or malformed JSON so an explicit empty choice is never overwritten.
+     */
+    fun decodeHomeFeedSourceIds(raw: String?): Set<String>? {
+        if (raw == null) return null
+        if (raw.isBlank()) return emptySet()
+        return runCatching {
+            Json.decodeFromString(ListSerializer(String.serializer()), raw)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toCollection(LinkedHashSet())
+        }.getOrElse { emptySet() }
     }
 }
 
