@@ -3,11 +3,18 @@ package com.aperture.app.ui.screens.home
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AniListMediaType
+import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.NuvioJsRunner
+import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.addon.TvAddonTransferServer
 import com.aperture.app.data.addon.TvTransferState
+import com.aperture.app.data.addon.supportedCategories
+import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.AddonWatchAttribution
@@ -15,10 +22,17 @@ import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.data.repository.HomeFeedAggregator
+import com.aperture.app.data.repository.HomeSourceLoadStatus
+import com.aperture.app.data.repository.HomeSourceStatus
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.SimklClient
+import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeFeed
+import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
@@ -32,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -57,7 +72,19 @@ class HomeViewModel @Inject constructor(
     private val appLifecycleCoordinator: AppLifecycleCoordinator,
     private val addonRepository: AddonRepository,
     private val tvAddonTransferServer: TvAddonTransferServer,
+    private val stremioHttpClient: StremioHttpClient,
+    private val aniListMetadataClient: AniListMetadataClient,
+    private val mdblistClient: MdblistClient,
+    private val traktClient: TraktClient,
+    private val simklClient: SimklClient,
+    private val nativeExtensionManager: NativeExtensionManager,
+    private val nuvioJsRunner: NuvioJsRunner,
 ) : ViewModel() {
+
+    private val homeFeedAggregator = HomeFeedAggregator()
+
+    private val _homeSourceStatuses = MutableStateFlow<List<HomeSourceStatus>>(emptyList())
+    val homeSourceStatuses: StateFlow<List<HomeSourceStatus>> = _homeSourceStatuses.asStateFlow()
 
     val tvTransferState: StateFlow<TvTransferState> = tvAddonTransferServer.state
 
@@ -112,6 +139,44 @@ class HomeViewModel @Inject constructor(
     ) { mode, addons -> AddonHubConfig.effectiveCatalogMode(mode, addons) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    /** Phase 1 persisted Home feed source IDs (independent of InstalledAddon.isEnabled). */
+    val savedHomeFeedSourceIds: StateFlow<Set<String>> = addonRepository.homeFeedSourceIds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Effective eligible Home sources (intersected with enabled catalog-capable addons & built-ins). */
+    val effectiveHomeSourceIds: StateFlow<Set<String>> = combine(
+        addonRepository.homeFeedSourceIdsState,
+        addonRepository.addons,
+        addonRepository.activeHomeAddonId,
+        addonRepository.activeCatalogAddonId,
+        homeCatalogMode,
+    ) { savedState, addons, activeHomeId, activeCatalogId, mode ->
+        if (savedState == null) {
+            AddonHubConfig.migrateLegacyHomeSourceIds(
+                activeHomeAddonId = activeHomeId,
+                activeCatalogAddonId = activeCatalogId,
+                homeCatalogMode = mode,
+                installedAddons = addons,
+            )
+        } else {
+            HomeFeedAggregator.resolveEligibleSourceIds(savedState, addons)
+        }
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setHomeFeedSourceIds(ids: Set<String>) {
+        viewModelScope.launch {
+            addonRepository.setHomeFeedSourceIds(ids)
+        }
+    }
+
+    fun toggleHomeFeedSource(sourceId: String, selected: Boolean) {
+        viewModelScope.launch {
+            addonRepository.toggleHomeFeedSource(sourceId, selected)
+        }
+    }
 
     fun selectHomeCatalogMode(mode: String) {
         viewModelScope.launch {
@@ -290,6 +355,36 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            val savedMode = runCatching { preferencesRepository.preferences.first().homeCatalogMode }.getOrDefault("")
+            addonRepository.migrateLegacyHomeFeedSourceIdsIfUnset(savedMode)
+        }
+        viewModelScope.launch {
+            effectiveHomeSourceIds
+                .drop(1)
+                .collect { nextSourceIds ->
+                    mediaRepository.clearApiCache()
+                    filterCache.clear()
+                    if (nextSourceIds.isEmpty()) {
+                        tabLoadJobs.values.forEach { it.cancel() }
+                        _homeSourceStatuses.value = emptyList()
+                        feedStates.values.forEach { stateFlow ->
+                            stateFlow.value = stateFlow.value.copy(
+                                feed = null,
+                                filteredItems = emptyList(),
+                                isLoading = false,
+                                isRefreshing = false,
+                                isLoadingFilter = false,
+                                error = null,
+                            )
+                        }
+                    } else {
+                        feedStates.keys.toList().forEach { tabId ->
+                            loadTab(tabId, forceRefresh = true)
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
             combine(addonRepository.addons, addonRepository.activeCatalogAddonId) { list, activeId ->
                 val enabledDirect = list.filter { it.isEnabled && it.manifest.isDirectRestCatalog }
                 val activeAddon = enabledDirect.firstOrNull { it.manifest.id == activeId } ?: enabledDirect.firstOrNull()
@@ -441,6 +536,80 @@ class HomeViewModel @Inject constructor(
                 }
             } else if (flow.value.feed == null) {
                 flow.value = flow.value.copy(isLoading = true, error = null)
+            }
+
+            val selectedIds = effectiveHomeSourceIds.value
+            val installed = installedAddons.value
+            val singleRestOnly = selectedIds.size == 1 &&
+                installed.any { it.isEnabled && it.manifest.id == selectedIds.first() && it.manifest.isDirectRestCatalog }
+
+            if (selectedIds.size > 1 || (selectedIds.size == 1 && !singleRestOnly)) {
+                val displayNames = selectedIds.associateWith { id ->
+                    when (id) {
+                        AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> "AniList Anime"
+                        AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> "AniList Manga"
+                        AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> "MDBList"
+                        AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> "Trakt"
+                        AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID -> "SIMKL"
+                        else -> installed.firstOrNull { it.manifest.id == id }
+                            ?.let { AddonHubConfig.displayNameFor(it.manifest) }
+                            ?: id
+                    }
+                }
+                homeFeedAggregator.aggregate(
+                    sourceIds = selectedIds,
+                    sourceDisplayNames = displayNames,
+                    allowNsfw = currentAllowNsfw,
+                    forceRefresh = forceRefresh,
+                    fetcher = { sourceId, allowNsfw, refresh ->
+                        fetchHomeSourceFeed(
+                            sourceId = sourceId,
+                            tabId = tabId,
+                            allowNsfw = allowNsfw,
+                            forceRefresh = refresh,
+                            installed = installed,
+                        )
+                    },
+                ).collect { snapshot ->
+                    _homeSourceStatuses.value = snapshot.sourceStatuses
+                    val hiddenKeys = hiddenCategoryKeys.value
+                    val visibleFeed = if (hiddenKeys.isEmpty()) {
+                        snapshot.feed
+                    } else {
+                        snapshot.feed.copy(
+                            sections = snapshot.feed.sections.filterNot {
+                                HiddenCategoriesRepository.normalize(it.title) in hiddenKeys
+                            },
+                        )
+                    }
+                    val hasContent = visibleFeed.featuredBanners.isNotEmpty() ||
+                        visibleFeed.sections.any { it.items.isNotEmpty() }
+                    val allFailed = snapshot.isComplete &&
+                        snapshot.sourceStatuses.isNotEmpty() &&
+                        snapshot.sourceStatuses.all { it.status == HomeSourceLoadStatus.FAILED }
+                    val currentFilter = flow.value.selectedFilter
+                    flow.value = flow.value.copy(
+                        isLoading = !snapshot.isComplete && !hasContent,
+                        isRefreshing = !snapshot.isComplete && hasContent,
+                        feed = if (hasContent || !snapshot.isComplete) visibleFeed else null,
+                        error = if (allFailed) "Unable to load selected Home sources." else null,
+                    )
+                    if (snapshot.isComplete && currentFilter != "All" && hasContent) {
+                        selectFilter(tabId, currentFilter, forceReload = forceRefresh)
+                    }
+                }
+                return@launch
+            }
+
+            if (selectedIds.isEmpty()) {
+                _homeSourceStatuses.value = emptyList()
+                flow.value = flow.value.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    feed = null,
+                    error = null,
+                )
+                return@launch
             }
 
             mediaRepository.observeHomeFeed(tabId, forceRefresh = forceRefresh).collect { result ->
@@ -623,19 +792,136 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun resolveAddonMediaTarget(item: MediaItem): Pair<String, MediaItem>? {
-        val attrs = addonAttributions.value
-        val addons = installedAddons.value
-        val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
-            subjectId = item.id,
-            detailPath = item.detailPath,
-            attributions = attrs,
-            installedAddons = addons,
-        ) ?: return null
-        val resolvedDetailPath = attrs[item.id]?.sourceDetailPath?.takeIf { it.isNotBlank() }
-            ?: item.detailPath
-        return addonId to item.copy(id = sourceId, detailPath = resolvedDetailPath)
+    private suspend fun fetchHomeSourceFeed(
+        sourceId: String,
+        tabId: MediaApiConfig.TabId,
+        allowNsfw: Boolean,
+        forceRefresh: Boolean,
+        installed: List<InstalledAddon>,
+    ): HomeFeed {
+        return when (sourceId) {
+            AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> {
+                val ani = aniListMetadataClient.fetchHomeFeed(
+                    mediaType = AniListMediaType.ANIME,
+                    allowNsfwContent = allowNsfw,
+                )
+                HomeFeed(featuredBanners = ani.banners, sections = ani.sections)
+            }
+            AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> {
+                val ani = aniListMetadataClient.fetchHomeFeed(
+                    mediaType = AniListMediaType.MANGA,
+                    allowNsfwContent = allowNsfw,
+                )
+                HomeFeed(featuredBanners = ani.banners, sections = ani.sections)
+            }
+            AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> {
+                val (banners, sections) = mdblistClient.fetchHomeFeed().getOrThrow()
+                HomeFeed(featuredBanners = banners, sections = sections)
+            }
+            AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> {
+                val (banners, sections) = traktClient.fetchHomeFeed().getOrThrow()
+                HomeFeed(featuredBanners = banners, sections = sections)
+            }
+            AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID -> {
+                val (banners, sections) = simklClient.fetchHomeFeed().getOrThrow()
+                HomeFeed(featuredBanners = banners, sections = sections)
+            }
+            else -> {
+                val addon = installed.firstOrNull { it.isEnabled && it.manifest.id == sourceId }
+                    ?: throw IllegalStateException("Source is not enabled.")
+                val manifest = addon.manifest
+                when {
+                    manifest.isDirectRestCatalog -> {
+                        var lastFeed: HomeFeed? = null
+                        var lastErr: Throwable? = null
+                        mediaRepository.observeHomeFeed(tabId, forceRefresh = forceRefresh).collect { res ->
+                            res.onSuccess { lastFeed = it }.onFailure { lastErr = it }
+                        }
+                        lastFeed ?: throw (lastErr ?: IllegalStateException("Empty REST catalog."))
+                    }
+                    manifest.isStremioHttp -> {
+                        val (banners, sections) = stremioHttpClient.fetchHomeFeed(
+                            manifest = manifest,
+                            allowNsfwContent = allowNsfw,
+                            allowedCategories = manifest.supportedCategories(),
+                        )
+                        HomeFeed(featuredBanners = banners, sections = sections)
+                    }
+                    manifest.isProviderRepo -> {
+                        val enabledProviders = manifest.providers.filter { it.isEnabled && it.isCatalogCapableForHome }
+                        val sections = mutableListOf<HomeSection>()
+                        for (prov in enabledProviders) {
+                            if (prov.format.equals("cs3", ignoreCase = true) &&
+                                nativeExtensionManager.hasExecutableExtension(manifest.id, prov.id)
+                            ) {
+                                val cs3Sections = nativeExtensionManager.getHomePage(manifest.id, prov.id)
+                                    .getOrDefault(emptyList())
+                                    .mapNotNull { sec ->
+                                        val items = sec.items.map { native ->
+                                            MediaItem(
+                                                id = native.url.ifBlank { native.title },
+                                                detailPath = native.url,
+                                                title = native.title,
+                                                posterUrl = native.posterUrl,
+                                                releaseYear = native.year?.toString().orEmpty(),
+                                                rating = native.rating.orEmpty(),
+                                                category = when (native.type.lowercase()) {
+                                                    "tvseries", "series", "tv" -> MediaCategory.TV_SERIES
+                                                    "anime" -> MediaCategory.ANIME
+                                                    else -> MediaCategory.MOVIE
+                                                },
+                                                originAddonId = manifest.id,
+                                                originItemId = native.url.ifBlank { native.title },
+                                            )
+                                        }
+                                        if (items.isEmpty()) null else HomeSection(sec.name, items)
+                                    }
+                                sections.addAll(cs3Sections)
+                            } else if (prov.format.equals("js", ignoreCase = true)) {
+                                val jsSections = nuvioJsRunner.fetchJsHomeSections(manifest, prov)
+                                    .getOrDefault(emptyList())
+                                    .mapNotNull { sec ->
+                                        val items = sec.items.map { js ->
+                                            MediaItem(
+                                                id = js.id,
+                                                detailPath = js.url.ifBlank { js.id },
+                                                title = js.title,
+                                                posterUrl = js.cover,
+                                                description = js.description,
+                                                category = when (js.type.lowercase()) {
+                                                    "tv", "series" -> MediaCategory.TV_SERIES
+                                                    "anime" -> MediaCategory.ANIME
+                                                    "manga" -> MediaCategory.MANGA
+                                                    "novel" -> MediaCategory.NOVEL
+                                                    else -> MediaCategory.MOVIE
+                                                },
+                                                originAddonId = manifest.id,
+                                                originItemId = js.id,
+                                            )
+                                        }
+                                        if (items.isEmpty()) null else HomeSection(sec.title, items)
+                                    }
+                                sections.addAll(jsSections)
+                            }
+                        }
+                        val banners = sections.flatMap { it.items }
+                            .distinctBy { it.id }
+                            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                            .take(5)
+                        HomeFeed(featuredBanners = banners, sections = sections)
+                    }
+                    else -> HomeFeed(emptyList(), emptyList())
+                }
+            }
+        }
     }
+
+    fun resolveAddonMediaTarget(item: MediaItem): Pair<String, MediaItem>? =
+        resolveHomeMediaTarget(
+            item = item,
+            attributions = addonAttributions.value,
+            installedAddons = installedAddons.value,
+        )
 
     fun resolveAddonProgressTarget(entry: WatchProgressEntity): Pair<String, MediaItem>? {
         val attrs = addonAttributions.value
@@ -669,4 +955,42 @@ class HomeViewModel @Inject constructor(
         genres = genresCsv.split(",").filter { it.isNotBlank() },
         category = MediaCategory.fromSubjectType(categoryValue),
     )
+
+    companion object {
+        /**
+         * Resolves click navigation for an aggregated Home item:
+         *  - If `originAddonId` points to an enabled REST_DIRECT addon, returns `null` so
+         *    Home routes to standard `DetailsScreen` with its valid `detailPath` slug.
+         *  - If `originAddonId` points to a non-REST_DIRECT addon (Stremio, CS3, JS, etc.),
+         *    routes directly to that addon's detail view with preserved `originItemId` and `detailPath`.
+         *  - Otherwise falls back to existing `AddonWatchHistoryRepository` attributions.
+         */
+        internal fun resolveHomeMediaTarget(
+            item: MediaItem,
+            attributions: Map<String, AddonWatchAttribution>,
+            installedAddons: List<InstalledAddon>,
+        ): Pair<String, MediaItem>? {
+            val originId = item.originAddonId.trim()
+            if (originId.isNotEmpty() && !AddonHubConfig.isBuiltInCatalog(originId)) {
+                val matchedAddon = installedAddons.firstOrNull { it.isEnabled && it.manifest.id == originId }
+                if (matchedAddon != null) {
+                    return if (matchedAddon.manifest.isDirectRestCatalog) {
+                        null
+                    } else {
+                        val targetItemId = item.originItemId.ifBlank { item.id }
+                        originId to item.copy(id = targetItemId, detailPath = item.detailPath)
+                    }
+                }
+            }
+            val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
+                subjectId = item.id,
+                detailPath = item.detailPath,
+                attributions = attributions,
+                installedAddons = installedAddons,
+            ) ?: return null
+            val resolvedDetailPath = attributions[item.id]?.sourceDetailPath?.takeIf { it.isNotBlank() }
+                ?: item.detailPath
+            return addonId to item.copy(id = sourceId, detailPath = resolvedDetailPath)
+        }
+    }
 }
