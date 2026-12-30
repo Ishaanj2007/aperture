@@ -67,7 +67,6 @@ class AddonRepository @Inject constructor(
         val INSTALLED_ADDONS_JSON = stringPreferencesKey("installed_addons_json")
         val ACTIVE_CATALOG_ADDON_ID = stringPreferencesKey("active_catalog_addon_id")
         val ACTIVE_HOME_ADDON_ID = stringPreferencesKey("active_home_addon_id")
-        val HOME_FEED_SOURCE_IDS_JSON = stringPreferencesKey("home_feed_source_ids_json")
         val SAVED_REPOSITORIES_JSON = stringPreferencesKey("saved_repositories_json")
     }
 
@@ -90,63 +89,6 @@ class AddonRepository @Inject constructor(
 
     val activeHomeAddonId: Flow<String> = context.addonsDataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_HOME_ADDON_ID].orEmpty()
-    }
-
-    /**
-     * Tri-state persisted Home source selection:
-     * - `null`: never written yet (eligible for one-time legacy migration)
-     * - `emptySet()`: user explicitly deselected all Home sources
-     * - non-empty `Set<String>`: saved addon IDs and/or built-in virtual catalog IDs
-     */
-    val homeFeedSourceIdsState: Flow<Set<String>?> = context.addonsDataStore.data.map { prefs ->
-        AddonHubConfig.decodeHomeFeedSourceIds(prefs[Keys.HOME_FEED_SOURCE_IDS_JSON])
-    }
-
-    val homeFeedSourceIds: Flow<Set<String>> = homeFeedSourceIdsState.map { it.orEmpty() }
-
-    suspend fun setHomeFeedSourceIds(ids: Set<String>) {
-        val encoded = AddonHubConfig.encodeHomeFeedSourceIds(ids)
-        context.addonsDataStore.edit { prefs ->
-            prefs[Keys.HOME_FEED_SOURCE_IDS_JSON] = encoded
-        }
-    }
-
-    suspend fun toggleHomeFeedSource(id: String, selected: Boolean) {
-        val clean = id.trim()
-        if (clean.isEmpty()) return
-        context.addonsDataStore.edit { prefs ->
-            val current = AddonHubConfig.decodeHomeFeedSourceIds(prefs[Keys.HOME_FEED_SOURCE_IDS_JSON])
-                ?.toMutableSet()
-                ?: linkedSetOf()
-            if (selected) current.add(clean) else current.remove(clean)
-            prefs[Keys.HOME_FEED_SOURCE_IDS_JSON] = AddonHubConfig.encodeHomeFeedSourceIds(current)
-        }
-    }
-
-    /**
-     * Performs a one-time migration from legacy single-source keys only if
-     * `home_feed_source_ids_json` has never been written. Never overwrites an existing
-     * selection (including an explicit empty set) and never modifies `InstalledAddon.isEnabled`.
-     */
-    suspend fun migrateLegacyHomeFeedSourceIdsIfUnset(homeCatalogMode: String): Set<String> {
-        var result: Set<String> = emptySet()
-        context.addonsDataStore.edit { prefs ->
-            val existing = AddonHubConfig.decodeHomeFeedSourceIds(prefs[Keys.HOME_FEED_SOURCE_IDS_JSON])
-            if (existing != null) {
-                result = existing
-                return@edit
-            }
-            val installed = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
-            val migrated = AddonHubConfig.migrateLegacyHomeSourceIds(
-                activeHomeAddonId = prefs[Keys.ACTIVE_HOME_ADDON_ID].orEmpty(),
-                activeCatalogAddonId = prefs[Keys.ACTIVE_CATALOG_ADDON_ID].orEmpty(),
-                homeCatalogMode = homeCatalogMode,
-                installedAddons = installed,
-            )
-            prefs[Keys.HOME_FEED_SOURCE_IDS_JSON] = AddonHubConfig.encodeHomeFeedSourceIds(migrated)
-            result = migrated
-        }
-        return result
     }
 
     suspend fun setActiveCatalogAddonId(addonId: String) {
