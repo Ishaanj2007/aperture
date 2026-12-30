@@ -242,10 +242,16 @@ fun LibraryScreen(
                 }
             }
             Box {
+                val isIosLib = LocalUiStyle.current == ApertureUiStyle.IOS
+                val pillBg = when {
+                    isIosLib && ApertureColors.IsLight -> Color(0xFFECEEF2)
+                    else -> Color.White.copy(alpha = 0.12f)
+                }
+                val pillFg = if (isIosLib) ApertureColors.TextPrimary else Color.White
                 Surface(
                     onClick = { showSourceMenu = true },
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = pillBg,
                     modifier = Modifier
                         .padding(end = 6.dp)
                         .apertureFocusRing(shape = CircleShape)
@@ -254,7 +260,7 @@ fun LibraryScreen(
                     Text(
                         text = "${selectedSource.label} ▾",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
+                        color = pillFg,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
@@ -268,7 +274,7 @@ fun LibraryScreen(
                             text = {
                                 Text(
                                     text = source.label,
-                                    color = if (source == selectedSource) Color.White else ApertureColors.TextSecondary,
+                                    color = if (source == selectedSource) ApertureColors.TextPrimary else ApertureColors.TextSecondary,
                                     fontWeight = if (source == selectedSource) FontWeight.Bold else FontWeight.Normal,
                                 )
                             },
@@ -287,7 +293,7 @@ fun LibraryScreen(
                         .size(44.dp)
                         .apertureFocusRing(shape = CircleShape),
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White)
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = ApertureColors.TextPrimary)
                 }
                 selectedTab in 1..2 && tabItems.isNotEmpty() -> SortMenuButton(
                     selected = sort,

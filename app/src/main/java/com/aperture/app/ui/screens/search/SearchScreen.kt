@@ -66,6 +66,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -75,6 +76,7 @@ import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SortMenuButton
 import com.aperture.app.ui.components.TvCornerNavMenuButton
@@ -262,9 +264,17 @@ fun SearchScreen(
                 }),
                 shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ApertureColors.CharcoalElevated,
-                    unfocusedContainerColor = ApertureColors.Charcoal,
-                    focusedBorderColor = ApertureColors.GlassBorder,
+                    focusedContainerColor = if (!isTv && LocalUiStyle.current == ApertureUiStyle.IOS) {
+                        if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0xFF1C1C22)
+                    } else {
+                        ApertureColors.CharcoalElevated
+                    },
+                    unfocusedContainerColor = if (!isTv && LocalUiStyle.current == ApertureUiStyle.IOS) {
+                        if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0xFF1C1C22)
+                    } else {
+                        ApertureColors.Charcoal
+                    },
+                    focusedBorderColor = if (!isTv && LocalUiStyle.current == ApertureUiStyle.IOS) Color.Transparent else ApertureColors.GlassBorder,
                     unfocusedBorderColor = Color.Transparent,
                     focusedTextColor = ApertureColors.TextPrimary,
                     unfocusedTextColor = ApertureColors.TextPrimary,
