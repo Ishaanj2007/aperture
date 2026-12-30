@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
@@ -450,8 +451,6 @@ class TvAddonTransferServer @Inject constructor(
                         }.toString().toByteArray(StandardCharsets.UTF_8)
                         val reply = DatagramPacket(replyJson, replyJson.size, packet.address, packet.port)
                         runCatching { udp.send(reply) }
-                    } else {
-                        failedPairAttempts.incrementAndGet()
                     }
                 }
             } finally {
@@ -486,19 +485,23 @@ class TvAddonTransferServer @Inject constructor(
      * The mobile app automatically downloads it as soon as it sees the updated sequence number.
      */
     fun triggerSendLogsToMobile() {
-        val current = _state.value
-        if (current.phase == TvTransferPhase.STOPPED || current.phase == TvTransferPhase.ERROR) return
         val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
         val fileName = "aperture_tv_logs_$ts.txt"
-        _state.value = current.copy(
-            logTransferSeq = current.logTransferSeq + 1L,
-            logTransferFileName = fileName,
-            logTransferStatus = if (current.connectedCount > 0) {
-                "Sending $fileName to paired mobile…"
+        _state.update { current ->
+            if (current.phase == TvTransferPhase.STOPPED || current.phase == TvTransferPhase.ERROR) {
+                current
             } else {
-                "Ready — pair your mobile with the code above to download $fileName"
-            },
-        )
+                current.copy(
+                    logTransferSeq = current.logTransferSeq + 1L,
+                    logTransferFileName = fileName,
+                    logTransferStatus = if (current.connectedCount > 0) {
+                        "Sending $fileName to paired mobile…"
+                    } else {
+                        "Ready — pair your mobile with the code above to download $fileName"
+                    },
+                )
+            }
+        }
     }
 
     /**
@@ -507,13 +510,16 @@ class TvAddonTransferServer @Inject constructor(
      */
     fun approvePendingNativeTransfers() {
         val currentScope = scope ?: return
+        if (_state.value.isApprovingNative) return
         val staged = pendingNativeTransfers.toList()
         if (staged.isEmpty()) return
-        _state.value = _state.value.copy(
-            isApprovingNative = true,
-            phase = TvTransferPhase.INSTALLING,
-            statusDetail = "Installing ${staged.size} extension package(s) on TV...",
-        )
+        _state.update {
+            it.copy(
+                isApprovingNative = true,
+                phase = TvTransferPhase.INSTALLING,
+                statusDetail = "Installing ${staged.size} extension package(s) on TV...",
+            )
+        }
         currentScope.launch {
             var installedCount = 0
             val addedItems = mutableListOf<TvTransferInstalledItem>()
@@ -545,31 +551,46 @@ class TvAddonTransferServer @Inject constructor(
                     }
                 }
             }
-            pendingNativeTransfers.clear()
-            val cur = _state.value
-            _state.value = cur.copy(
-                phase = TvTransferPhase.INSTALLED,
-                isApprovingNative = false,
-                pendingNativeItems = emptyList(),
-                installedItems = (cur.installedItems + addedItems).takeLast(30),
-                statusDetail = if (installedCount > 0) {
-                    "Installed $installedCount extension package(s) on TV"
-                } else {
-                    "No extension packages could be installed"
-                },
-            )
+            val approvedIds = staged.map { it.addon.manifest.id }.toSet()
+            pendingNativeTransfers.removeAll { it.addon.manifest.id in approvedIds }
+            val remainingPending = pendingNativeTransfers.map { item ->
+                val firstInsp = item.packages.firstOrNull()?.second
+                TvTransferPendingNativeItem(
+                    addonId = item.addon.manifest.id,
+                    name = AddonHubConfig.displayNameFor(item.addon.manifest),
+                    version = item.addon.manifest.version,
+                    providerCount = item.packages.size,
+                    sha256Short = firstInsp?.securityReport?.sha256?.take(12).orEmpty(),
+                    trustBadge = firstInsp?.securityReport?.trustLevel?.badgeText.orEmpty(),
+                    warnings = firstInsp?.securityReport?.warnings?.take(2).orEmpty(),
+                )
+            }
+            _state.update { cur ->
+                cur.copy(
+                    phase = TvTransferPhase.INSTALLED,
+                    isApprovingNative = false,
+                    pendingNativeItems = remainingPending,
+                    installedItems = (cur.installedItems + addedItems).takeLast(30),
+                    statusDetail = if (installedCount > 0) {
+                        "Installed $installedCount extension package(s) on TV"
+                    } else {
+                        "No extension packages could be installed"
+                    },
+                )
+            }
         }
     }
 
     fun skipPendingNativeTransfers() {
         pendingNativeTransfers.clear()
-        val cur = _state.value
-        _state.value = cur.copy(
-            pendingNativeItems = emptyList(),
-            isApprovingNative = false,
-            phase = if (cur.installedItems.isNotEmpty()) TvTransferPhase.INSTALLED else TvTransferPhase.CONNECTED,
-            statusDetail = "Skipped incoming extension package(s)",
-        )
+        _state.update { cur ->
+            cur.copy(
+                pendingNativeItems = emptyList(),
+                isApprovingNative = false,
+                phase = if (cur.installedItems.isNotEmpty()) TvTransferPhase.INSTALLED else TvTransferPhase.CONNECTED,
+                statusDetail = "Skipped incoming extension package(s)",
+            )
+        }
     }
 
     private fun deviceDisplayName(): String {
@@ -585,8 +606,13 @@ class TvAddonTransferServer @Inject constructor(
     private suspend fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = SOCKET_TIMEOUT_MS
-            val input = BufferedInputStream(socket.getInputStream())
-            val output = socket.getOutputStream()
+            runCatching {
+                socket.tcpNoDelay = true
+                socket.sendBufferSize = 64 * 1024
+                socket.receiveBufferSize = 64 * 1024
+            }
+            val input = BufferedInputStream(socket.getInputStream(), 32 * 1024)
+            val output = java.io.BufferedOutputStream(socket.getOutputStream(), 32 * 1024)
             val req = readHttpRequest(input) ?: run {
                 writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Malformed request"}""")
                 return
@@ -688,7 +714,9 @@ class TvAddonTransferServer @Inject constructor(
                     writeResponse(output, 200, "OK", "application/json; charset=utf-8", payload)
                 }
                 req.method == "GET" && path == "/api/logs/download" -> {
-                    handleDownloadLogs(output)
+                    val acceptsGzip = req.headers["accept-encoding"]
+                        ?.contains("gzip", ignoreCase = true) == true
+                    handleDownloadLogs(output, acceptsGzip = acceptsGzip)
                 }
                 req.method == "POST" && path == "/api/preview" -> {
                     handlePreview(req.body, output)
@@ -716,39 +744,66 @@ class TvAddonTransferServer @Inject constructor(
         }
     }
 
-    private fun handleDownloadLogs(output: OutputStream) {
+    private fun handleDownloadLogs(output: OutputStream, acceptsGzip: Boolean = false) {
         val logFile = runCatching { appLogger.exportFullLogFile() }.getOrNull()
-        val bodyBytes = runCatching {
+        val maxLogBytes = 8L * 1024L * 1024L
+        val rawBytes = runCatching {
             if (logFile != null && logFile.exists() && logFile.length() > 0L) {
-                logFile.readBytes()
+                val fileLen = logFile.length()
+                if (fileLen <= maxLogBytes) {
+                    logFile.readBytes()
+                } else {
+                    java.io.RandomAccessFile(logFile, "r").use { raf ->
+                        raf.seek(fileLen - maxLogBytes)
+                        val tail = ByteArray(maxLogBytes.toInt())
+                        val read = raf.read(tail)
+                        val notice = "--- Log truncated to latest 8 MB ---\n".toByteArray(StandardCharsets.UTF_8)
+                        if (read > 0) notice + tail.copyOf(read) else notice
+                    }
+                }
             } else {
                 "No logs recorded on TV yet.\n".toByteArray(StandardCharsets.UTF_8)
             }
         }.getOrElse {
             "Failed to read TV logs: ${it.message}\n".toByteArray(StandardCharsets.UTF_8)
         }
-        val cur = _state.value
+        val bodyBytes = if (acceptsGzip && rawBytes.size > 1024) {
+            runCatching {
+                val gzOut = ByteArrayOutputStream()
+                java.util.zip.GZIPOutputStream(gzOut).use { it.write(rawBytes) }
+                gzOut.toByteArray()
+            }.getOrNull()
+        } else {
+            null
+        }
+        val sendGzip = bodyBytes != null
+        val payloadBytes = bodyBytes ?: rawBytes
         val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
-        val safeFileName = cur.logTransferFileName
+        val safeFileName = _state.value.logTransferFileName
             .ifBlank { "aperture_tv_logs_$ts.txt" }
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
         val header = buildString {
             append("HTTP/1.1 200 OK\r\n")
             append("Content-Type: text/plain; charset=utf-8\r\n")
+            if (sendGzip) {
+                append("Content-Encoding: gzip\r\n")
+            }
             append("Content-Disposition: attachment; filename=\"$safeFileName\"\r\n")
             append("X-Aperture-Log-Filename: $safeFileName\r\n")
-            append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Content-Length: ${payloadBytes.size}\r\n")
             append("Cache-Control: no-store\r\n")
             append("Connection: close\r\n\r\n")
         }
         output.write(header.toByteArray(StandardCharsets.ISO_8859_1))
-        output.write(bodyBytes)
+        output.write(payloadBytes)
         output.flush()
-        _state.value = cur.copy(
-            logTransferSentCount = cur.logTransferSentCount + 1,
-            logTransferFileName = safeFileName,
-            logTransferStatus = "Logs downloaded on mobile (${bodyBytes.size / 1024} KB)",
-        )
+        _state.update { cur ->
+            cur.copy(
+                logTransferSentCount = cur.logTransferSentCount + 1,
+                logTransferFileName = safeFileName,
+                logTransferStatus = "Logs sent (${rawBytes.size / 1024} KB${if (sendGzip) ", compressed to ${payloadBytes.size / 1024} KB" else ""})",
+            )
+        }
     }
 
     private fun onPhoneConnected(message: String = "Phone connected — paste a repository or addon link") {
@@ -1210,6 +1265,9 @@ class TvAddonTransferServer @Inject constructor(
             val read = input.read(bodyBytes, readTotal, contentLength - readTotal)
             if (read == -1) break
             readTotal += read
+        }
+        if (readTotal < contentLength) {
+            return null
         }
         val body = String(bodyBytes, 0, readTotal, StandardCharsets.UTF_8)
         return ParsedHttpRequest(method, path, queryParams, headers, body)

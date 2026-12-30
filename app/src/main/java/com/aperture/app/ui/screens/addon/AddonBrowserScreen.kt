@@ -671,8 +671,8 @@ fun AddonBrowserScreen(
             ) {
                 GlassPanel(
                     shape = RoundedCornerShape(18.dp),
-                    backgroundColor = Color(0xF5121318),
-                    borderColor = Color.White.copy(alpha = 0.24f),
+                    backgroundColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF5121318),
+                    borderColor = ApertureColors.GlassBorder,
                     modifier = if (isTvNotice) Modifier.widthIn(max = 680.dp) else Modifier,
                 ) {
                     Column(
@@ -1482,12 +1482,12 @@ private fun AddonTopBar(
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                 .testTag("addon_browser_back_button"),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = ApertureColors.TextPrimary)
         }
         Text(
             text = addonName,
             style = MaterialTheme.typography.titleLarge,
-            color = Color.White,
+            color = ApertureColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -1502,7 +1502,7 @@ private fun AddonTopBar(
                     .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("addon_search_open_button"),
             ) {
-                Icon(Icons.Rounded.Search, contentDescription = "Search $addonName", tint = Color.White)
+                Icon(Icons.Rounded.Search, contentDescription = "Search $addonName", tint = ApertureColors.TextPrimary)
             }
         }
     }

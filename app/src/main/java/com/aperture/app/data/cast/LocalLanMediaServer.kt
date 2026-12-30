@@ -51,7 +51,8 @@ class LocalLanMediaServer(
     baseOkHttpClient: OkHttpClient,
 ) {
     private val running = AtomicBoolean(false)
-    private val executor = Executors.newCachedThreadPool()
+    private val lifecycleLock = Any()
+    private val executor = Executors.newFixedThreadPool(8)
     private val proxyClient: OkHttpClient = buildProxyClient(baseOkHttpClient)
 
     @Volatile
@@ -61,8 +62,9 @@ class LocalLanMediaServer(
     var session: CastServerSession? = null
         private set
 
-    fun start(): Result<CastServerSession> {
-        if (running.get() && session != null) return Result.success(session!!)
+    fun start(): Result<CastServerSession> = synchronized(lifecycleLock) {
+        val existing = session
+        if (running.get() && existing != null) return Result.success(existing)
         val lanIp = findLocalLanIpv4()
             ?: return Result.failure(IllegalStateException("Connect to Wi-Fi to cast on your local network."))
         return runCatching {
@@ -91,7 +93,7 @@ class LocalLanMediaServer(
         }
     }
 
-    fun stop() {
+    fun stop() = synchronized(lifecycleLock) {
         running.set(false)
         session = null
         runCatching { serverSocket?.close() }
