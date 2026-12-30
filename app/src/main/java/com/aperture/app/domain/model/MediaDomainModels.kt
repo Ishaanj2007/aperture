@@ -46,6 +46,10 @@ data class MediaItem(
     val contentRating: String = "",
     val restrictLevel: String = "",
     val tags: String = "",
+    val originAddonId: String = "",
+    val originItemId: String = "",
+    val contributingAddonIds: List<String> = emptyList(),
+    val canonicalIds: Map<String, String> = emptyMap(),
 )
 
 @Serializable
