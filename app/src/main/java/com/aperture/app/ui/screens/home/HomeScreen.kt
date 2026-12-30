@@ -193,7 +193,10 @@ fun HomeScreen(
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val activeHomeAddon by viewModel.activeHomeAddon.collectAsStateWithLifecycle()
     val homeCatalogMode by viewModel.homeCatalogMode.collectAsStateWithLifecycle()
+    val effectiveHomeSourceIds by viewModel.effectiveHomeSourceIds.collectAsStateWithLifecycle()
+    val homeSourceStatuses by viewModel.homeSourceStatuses.collectAsStateWithLifecycle()
     val hasLoadedAddons by viewModel.hasLoadedAddons.collectAsStateWithLifecycle()
+    val isMultiSourceMode = effectiveHomeSourceIds.size > 1
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val hiddenCategoryKeys by viewModel.hiddenCategoryKeys.collectAsStateWithLifecycle()
     val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
@@ -305,11 +308,60 @@ fun HomeScreen(
                 )
             }
 
-            homeCatalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID ||
-                homeCatalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID ||
-                homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID ||
-                homeCatalogMode == AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID ||
-                homeCatalogMode == AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID -> {
+            !isMultiSourceMode && effectiveHomeSourceIds.isEmpty() -> {
+                androidx.compose.runtime.LaunchedEffect(Unit) { onDetailOpenChanged(false) }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp)
+                        .widthIn(max = 460.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "No Home sources selected",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ApertureColors.TextPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "Pick one or more catalog sources for Home discovery. Globally enabled playback addons stay active.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApertureColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showAddonSwitcher = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ApertureColors.AccentWhite,
+                                contentColor = ApertureColors.OnAccent,
+                            ),
+                            modifier = Modifier
+                                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                                .testTag("home_empty_choose_sources_button"),
+                        ) {
+                            Text("Choose sources")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                                .testTag("home_empty_manage_addons_button"),
+                        ) {
+                            Text("Settings", color = ApertureColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+
+            !isMultiSourceMode && (
+                homeCatalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID ||
+                    homeCatalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID ||
+                    homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID ||
+                    homeCatalogMode == AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID ||
+                    homeCatalogMode == AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID
+                ) -> {
                 AddonBrowserScreen(
                     addonIdOverride = homeCatalogMode,
                     isHostedInHome = true,
@@ -325,7 +377,7 @@ fun HomeScreen(
                 )
             }
 
-            activeHomeAddon == null -> {
+            !isMultiSourceMode && activeHomeAddon == null -> {
                 androidx.compose.runtime.LaunchedEffect(Unit) { onDetailOpenChanged(false) }
                 NoAddonHomeEmptyState(
                     installedAddons = installedAddons,
@@ -341,7 +393,7 @@ fun HomeScreen(
                 )
             }
 
-            !activeHomeAddon!!.manifest.isDirectRestCatalog -> {
+            !isMultiSourceMode && !activeHomeAddon!!.manifest.isDirectRestCatalog -> {
                 AddonBrowserScreen(
                     addonIdOverride = activeHomeAddon!!.manifest.id,
                     isHostedInHome = true,
@@ -497,6 +549,44 @@ fun HomeScreen(
                                 HomeRefreshingBanner(
                                     onRefreshClick = { viewModel.loadTab(tabId, forceRefresh = true) },
                                 )
+                            }
+                        }
+
+                        val partialFailureMessage = formatPartialFailureBanner(homeSourceStatuses)
+                        if (partialFailureMessage != null) {
+                            item(key = "home_partial_failure_banner") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = ApertureColors.SurfaceDark,
+                                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.12f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .testTag("home_partial_failure_banner"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = partialFailureMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ApertureColors.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(
+                                            onClick = { viewModel.loadTab(tabId, forceRefresh = true) },
+                                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                                        ) {
+                                            Text("Retry", color = ApertureColors.AccentWhite)
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -901,34 +991,13 @@ fun HomeScreen(
     }
 
     if (showAddonSwitcher) {
-        CatalogSwitcherSheet(
+        HomeSourceSelectorSheet(
             installedAddons = installedAddons,
-            activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
-            homeCatalogMode = homeCatalogMode,
-            installError = installAddonError,
-            onSelectCatalogMode = { mode ->
-                viewModel.selectHomeCatalogMode(mode)
+            selectedSourceIds = effectiveHomeSourceIds,
+            onApply = { selectedIds ->
+                viewModel.setHomeFeedSourceIds(selectedIds)
                 showAddonSwitcher = false
             },
-            onSelectAddon = { addonId ->
-                viewModel.selectActiveHomeAddon(addonId)
-                showAddonSwitcher = false
-            },
-            onToggleAddon = { addonId, enabled ->
-                viewModel.setAddonEnabled(addonId, enabled)
-            },
-            onToggleProvider = { addonId, providerId, enabled ->
-                viewModel.setProviderEnabled(addonId, providerId, enabled)
-            },
-            onToggleAllProviders = { addonId, enabled ->
-                viewModel.setAllProvidersEnabled(addonId, enabled)
-            },
-            onAddAddonClick = {
-                installAddonError = null
-                showAddonSwitcher = false
-                showQuickAddAddonDialog = true
-            },
-            onUploadAddonFile = launchAddonFilePicker,
             onOpenSettings = {
                 showAddonSwitcher = false
                 onOpenSettings()
