@@ -446,15 +446,24 @@ class SearchViewModel @Inject constructor(
 
         when (activeTarget.kind) {
             SearchTargetKind.DIRECT_REST -> {
+                val localMatches = buildLocalSuggestions(newQuery)
+                if (localMatches.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
+                }
                 suggestJob = viewModelScope.launch {
-                    delay(180)
+                    delay(120)
                     val suggestions = mediaRepository.getSearchSuggestions(newQuery)
                     if (activeTarget.kind == SearchTargetKind.DIRECT_REST && _uiState.value.query == newQuery) {
-                        _uiState.value = _uiState.value.copy(typeaheadSuggestions = suggestions)
+                        val merged = (suggestions + localMatches)
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinctBy { it.lowercase() }
+                            .take(10)
+                        _uiState.value = _uiState.value.copy(typeaheadSuggestions = merged)
                     }
                 }
                 searchJob = viewModelScope.launch {
-                    delay(420)
+                    delay(280)
                     executeSearch(page = 1, append = false)
                 }
             }
@@ -466,18 +475,40 @@ class SearchViewModel @Inject constructor(
             SearchTargetKind.ANILIST_MANGA,
             SearchTargetKind.REST_EMBED,
             -> {
-                _uiState.value = _uiState.value.copy(typeaheadSuggestions = emptyList())
+                val localMatches = buildLocalSuggestions(newQuery)
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
                 searchJob = viewModelScope.launch {
-                    delay(450)
+                    delay(260)
                     executeSearch(page = 1, append = false)
                 }
             }
-            SearchTargetKind.JS_REPO,
-            SearchTargetKind.NONE,
-            -> {
-                _uiState.value = _uiState.value.copy(typeaheadSuggestions = emptyList())
+            SearchTargetKind.JS_REPO -> {
+                val localMatches = buildLocalSuggestions(newQuery)
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
+                if (newQuery.trim().length >= 2) {
+                    searchJob = viewModelScope.launch {
+                        delay(500)
+                        executeSearch(page = 1, append = false)
+                    }
+                }
+            }
+            SearchTargetKind.NONE -> {
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = buildLocalSuggestions(newQuery))
             }
         }
+    }
+
+    private fun buildLocalSuggestions(rawQuery: String): List<String> {
+        val q = rawQuery.trim()
+        if (q.isEmpty()) return emptyList()
+        val pool = recentSearches.value +
+            popularSuggestionsFor(activeTarget.kind) +
+            _uiState.value.trendingTitles.map { it.title }
+        return pool
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.contains(q, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .take(8)
     }
 
     fun submitSearch() {

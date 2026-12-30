@@ -237,6 +237,11 @@ enum class ApertureUiStyle(
         key = "classic",
         label = "Classic",
         description = "Original crisp dark charcoal cards & flat surfaces",
+    ),
+    IOS(
+        key = "ios",
+        label = "iOS",
+        description = "Apple-inspired dark grouped cards, system blue tint, crisp hairlines & liquid glass nav",
     );
 
     companion object {
@@ -269,6 +274,26 @@ enum class ExpressiveColorTheme(
         key = "black",
         label = "Black",
         description = "Deep OLED black canvas with frosted silver glass",
+    ),
+    OCEAN(
+        key = "ocean",
+        label = "Ocean",
+        description = "Deep midnight navy canvas with crisp blue accents",
+    ),
+    EMERALD(
+        key = "emerald",
+        label = "Emerald",
+        description = "Deep forest dark canvas with emerald green accents",
+    ),
+    SUNSET(
+        key = "sunset",
+        label = "Sunset",
+        description = "Warm dark espresso canvas with amber accents",
+    ),
+    CRIMSON(
+        key = "crimson",
+        label = "Crimson",
+        description = "Deep obsidian ruby canvas with crimson accents",
     );
 
     companion object {

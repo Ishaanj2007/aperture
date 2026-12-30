@@ -53,12 +53,14 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
@@ -147,6 +149,7 @@ private enum class SettingsSubMenu(
     STORAGE("Storage and backup", "Cache, history, backups and logs"),
     DEBUG("Debug and logs", "Crash logs, diagnostics and build info"),
     ABOUT("About and developer", "Version, updates and links"),
+    DATA_DEVELOPER("Data & developer", "Cache, downloads, logs and about"),
 }
 
 @Composable
@@ -164,11 +167,13 @@ fun SettingsScreen(
     val updatingAddonIds by viewModel.updatingAddonIds.collectAsStateWithLifecycle()
     val isBulkUpdatingAddons by viewModel.isBulkUpdatingAddons.collectAsStateWithLifecycle()
     val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
+    val linkToTvState by viewModel.linkToTvState.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
     val mdblistSession by viewModel.mdblistSession.collectAsStateWithLifecycle()
     val simklSession by viewModel.simklSession.collectAsStateWithLifecycle()
+    val aniListSession by viewModel.aniListSession.collectAsStateWithLifecycle()
     val trackerSyncStatus by viewModel.trackerSyncStatus.collectAsStateWithLifecycle()
     val trackerSyncing by viewModel.trackerSyncing.collectAsStateWithLifecycle()
     val mdblistWatchlist by viewModel.mdblistWatchlist.collectAsStateWithLifecycle()
@@ -194,15 +199,20 @@ fun SettingsScreen(
     var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var subMenuSessionId by remember { mutableIntStateOf(0) }
+    var tabExitResetSignal by remember { mutableIntStateOf(0) }
     val hubListState = rememberLazyListState()
     var showLogsDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
     var showSimklDialog by remember { mutableStateOf(false) }
     var showTraktDialog by remember { mutableStateOf(false) }
+    var showAniListDialog by remember { mutableStateOf(false) }
+    var showImdbDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
     var showMoreSettingsMenu by remember { mutableStateOf(false) }
+    var showTvLinkDialog by remember { mutableStateOf(false) }
+    var showLinkToTvSenderDialog by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -276,15 +286,21 @@ fun SettingsScreen(
             showMdblistDialog = false
             showSimklDialog = false
             showTraktDialog = false
+            showAniListDialog = false
+            showImdbDialog = false
             showClearHistoryDialog = false
             showClearSearchesDialog = false
             showHiddenCategoriesDialog = false
             showMoreSettingsMenu = false
+            showTvLinkDialog = false
+            showLinkToTvSenderDialog = false
+            viewModel.resetLinkToTvState()
             pendingBackup = null
             statusBanner = null
             dragOffsetPx = 0f
             subMenuSessionId += 1
             if (resetToHub) {
+                tabExitResetSignal += 1
                 activeMenu = SettingsSubMenu.HUB
                 viewModel.stopQrTransferServer()
                 scope.launch { hubListState.scrollToItem(0) }
@@ -367,12 +383,14 @@ fun SettingsScreen(
             traktSession.isConnected,
             mdblistSession.isConnected,
             simklSession.isConnected,
+            aniListSession.isConnected,
         ).count { it }
         val connectedNames = listOfNotNull(
             if (accountSession.signedIn) "Aperture" else null,
             if (traktSession.isConnected) "Trakt" else null,
             if (mdblistSession.isConnected) "MDBList" else null,
             if (simklSession.isConnected) "SIMKL" else null,
+            if (aniListSession.isConnected) "AniList" else null,
         )
 
         val hubGroups = buildList {
@@ -384,20 +402,20 @@ fun SettingsScreen(
                         HubBoxSpec(
                             title = "Accounts & sync",
                             summary = if (connectedNames.isNotEmpty()) {
-                                "${connectedNames.joinToString(", ")} · Tap to manage all 4 logins"
+                                "${connectedNames.joinToString(", ")} · Tap to manage all logins"
                             } else {
-                                "Aperture, Trakt, MDBList & SIMKL sign-in"
+                                "Aperture, Trakt, MDBList, SIMKL, AniList & IMDb"
                             },
                             icon = Icons.Rounded.AccountCircle,
                             testTag = "settings_box_account",
-                            trailingValue = "$connectedAccountsCount/4 connected",
+                            trailingValue = "$connectedAccountsCount/5",
                             leadingSlot = if (accountSession.signedIn) {
                                 {
                                     ProfileAvatar(
                                         avatarData = accountSession.effectiveAvatar,
                                         name = accountSession.effectiveDisplayName,
                                         accentColorHex = accountSession.effectiveAccentHex,
-                                        size = 44.dp,
+                                        size = if (currentUiStyle == ApertureUiStyle.IOS) 34.dp else 44.dp,
                                         showBorder = true,
                                         contentDescriptionText = "Active profile avatar",
                                     )
@@ -412,8 +430,8 @@ fun SettingsScreen(
             )
             add(
                 HubGroupSpec(
-                    key = "group_appearance",
-                    tagTitle = "Appearance",
+                    key = "group_ui",
+                    tagTitle = "UI",
                     items = listOf(
                         HubBoxSpec(
                             title = "Theme and layout",
@@ -437,12 +455,20 @@ fun SettingsScreen(
                     items = listOf(
                         HubBoxSpec(
                             title = "Playback and subtitles",
-                            summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
+                            summary = "${prefs.preferredQuality} · Gestures · Safety",
                             icon = Icons.Rounded.PlayCircleOutline,
                             testTag = "settings_box_playback",
                             trailingValue = prefs.preferredQuality,
                             onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
                         ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_reading",
+                    tagTitle = "Manga & Novel",
+                    items = listOf(
                         HubBoxSpec(
                             title = "Manga & Novel reader",
                             summary = "${MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label} · ${MangaPageAnimation.fromKey(prefs.mangaPageAnimation).shortLabel}",
@@ -457,7 +483,7 @@ fun SettingsScreen(
             add(
                 HubGroupSpec(
                     key = "group_addons",
-                    tagTitle = "Addons",
+                    tagTitle = "Addons & Extensions",
                     items = listOf(
                         HubBoxSpec(
                             title = "Addons and repositories",
@@ -474,6 +500,53 @@ fun SettingsScreen(
                                 null
                             },
                             onClick = { activeMenu = SettingsSubMenu.ADDONS },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_link_tv",
+                    tagTitle = "TV",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Link to TV",
+                            summary = "Send all addons (including .cs3) using your TV's code",
+                            icon = Icons.Rounded.CastConnected,
+                            testTag = "settings_box_link_to_tv",
+                            trailingValue = "Full Screen",
+                            onClick = {
+                                viewModel.resetLinkToTvState()
+                                showLinkToTvSenderDialog = true
+                            },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_data_dev",
+                    tagTitle = "Data & Developer",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Storage, logs & about",
+                            summary = if (hubIssueCount > 0) {
+                                "Cache $cacheSize · $hubIssueCount issues · v${BuildConfig.VERSION_NAME}"
+                            } else {
+                                "Cache $cacheSize · Logs · v${BuildConfig.VERSION_NAME}"
+                            },
+                            icon = Icons.Rounded.Storage,
+                            testTag = "settings_box_data_developer",
+                            trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                "Update"
+                            } else {
+                                "v${BuildConfig.VERSION_NAME}"
+                            },
+                            trailingValueColor = if (hubIssueCount > 0) ApertureColors.ErrorRed else Color.Unspecified,
+                            onClick = {
+                                viewModel.refreshLogs()
+                                activeMenu = SettingsSubMenu.DATA_DEVELOPER
+                            },
                         ),
                     ),
                 ),
@@ -582,6 +655,61 @@ fun SettingsScreen(
                                 onClick = { showSimklDialog = true },
                                 modifier = Modifier.testTag("settings_simkl_connect"),
                             )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "AniList",
+                                subtitle = when {
+                                    aniListSession.isConnected && aniListSession.username.isNotBlank() ->
+                                        "${aniListSession.username} · ${aniListSession.animeCount} anime, ${aniListSession.mangaCount} manga"
+                                    aniListSession.isConnected -> "Connected · Anime & Manga GraphQL"
+                                    else -> "OAuth 2.0 or Access Token (no secret needed)"
+                                },
+                                value = if (aniListSession.isConnected) "Open" else "Connect",
+                                valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF02A9FF)),
+                                    ) {
+                                        Text(
+                                            text = "AL",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                        )
+                                    }
+                                },
+                                onClick = { showAniListDialog = true },
+                                modifier = Modifier.testTag("settings_anilist_connect"),
+                            )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "IMDb",
+                                subtitle = "Import IMDb Watchlist or Ratings CSV (no API key needed)",
+                                value = "Import",
+                                valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF5C518)),
+                                    ) {
+                                        Text(
+                                            text = "IMDb",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = Color.Black,
+                                        )
+                                    }
+                                },
+                                onClick = { showImdbDialog = true },
+                                modifier = Modifier.testTag("settings_imdb_connect"),
+                            )
                             if (traktSession.isConnected || mdblistSession.isConnected || simklSession.isConnected) {
                                 val anySyncing = trackerSyncing.isNotEmpty()
                                 val statusSummary = listOfNotNull(
@@ -613,10 +741,7 @@ fun SettingsScreen(
                         },
                         onSelectExpressiveColor = { colorTheme ->
                             viewModel.setExpressiveColorTheme(colorTheme.key)
-                            if (ApertureUiStyle.fromKey(prefs.uiStyle) != ApertureUiStyle.EXPRESSIVE) {
-                                viewModel.setUiStyle(ApertureUiStyle.EXPRESSIVE.key)
-                            }
-                            statusBanner = "M3 Expressive • ${colorTheme.label} colors applied"
+                            statusBanner = "${currentUiStyle.label} • ${colorTheme.label} colors applied"
                         },
                         onSetAmoledBlack = viewModel::setAmoledBlack,
                         onSetSubtleBlur = viewModel::setSubtleBlur,
@@ -624,10 +749,29 @@ fun SettingsScreen(
                 }
 
                 SettingsSubMenu.PLAYBACK -> {
-                    PlaybackSubMenu(
-                        prefs = prefs,
-                        viewModel = viewModel,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        PlaybackSubMenu(
+                            prefs = prefs,
+                            viewModel = viewModel,
+                        )
+                        GesturesSubMenu(
+                            prefs = prefs,
+                            viewModel = viewModel,
+                        )
+                        if (!BuildConfig.SAFE_ONLY) {
+                            SafetySubMenu(
+                                prefs = prefs,
+                                onToggleNsfw = { enabled ->
+                                    viewModel.setAllowNsfwContent(enabled)
+                                    statusBanner = if (enabled) {
+                                        "NSFW / 18+ content enabled"
+                                    } else {
+                                        "Strict safety active — NSFW posters & playback blocked"
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
 
                 SettingsSubMenu.MANGA_READER -> {
@@ -687,6 +831,12 @@ fun SettingsScreen(
                         tvTransferState = tvTransferState,
                         onStartQrTransfer = viewModel::startQrTransferServer,
                         onStopQrTransfer = viewModel::stopQrTransferServer,
+                        onApproveNativeTransfers = viewModel::approvePendingNativeTransfers,
+                        onSkipNativeTransfers = viewModel::skipPendingNativeTransfers,
+                        onOpenLinkToTv = {
+                            viewModel.resetLinkToTvState()
+                            showLinkToTvSenderDialog = true
+                        },
                     )
                 }
 
@@ -802,10 +952,307 @@ fun SettingsScreen(
                     }
                 }
 
+                SettingsSubMenu.DATA_DEVELOPER -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StorageSubMenu(
+                            cacheSize = cacheSize,
+                            logSize = logSize,
+                            hiddenCount = hiddenCategories.size,
+                            onRefreshCache = viewModel::refreshCacheSize,
+                            onClearCache = {
+                                viewModel.clearAllCaches()
+                                statusBanner = "Cache cleared"
+                            },
+                            onOpenClearHistory = { showClearHistoryDialog = true },
+                            onOpenClearSearches = { showClearSearchesDialog = true },
+                            onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
+                            onSaveDataJson = {
+                                runCatching {
+                                    exportJsonLauncher.launch(viewModel.suggestedExportFileName())
+                                }.onFailure {
+                                    statusBanner = "File picker unavailable on this device — use Share Data JSON"
+                                }
+                            },
+                            onShareDataJson = {
+                                viewModel.exportUserDataForSharing { result ->
+                                    result.onSuccess { (file, summary) ->
+                                        val launched = shareCacheFile(
+                                            context = context,
+                                            file = file,
+                                            mimeType = "application/json",
+                                            subject = "Aperture Data Export v${BuildConfig.VERSION_NAME}",
+                                            chooserTitle = "Share Aperture Data JSON",
+                                        )
+                                        statusBanner = if (launched) {
+                                            "Exported ${summary.watchHistoryCount} history, ${summary.watchlistCount} watchlist items"
+                                        } else {
+                                            "Unable to open share sheet"
+                                        }
+                                    }.onFailure { err ->
+                                        statusBanner = err.message ?: "Failed to export data"
+                                    }
+                                }
+                            },
+                            onRestoreData = {
+                                runCatching { importJsonLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+                                    .onFailure { statusBanner = "No file picker on this device" }
+                            },
+                            onOpenLogs = {
+                                viewModel.refreshLogs()
+                                showLogsDialog = true
+                            },
+                        )
+                        DebugDiagnosticsSubMenu(
+                            logSize = logSize,
+                            logSummary = logSummary,
+                            onOpenLogs = {
+                                viewModel.refreshLogs()
+                                showLogsDialog = true
+                            },
+                            onRefreshLogs = {
+                                viewModel.refreshLogs()
+                                statusBanner = "Logs refreshed"
+                            },
+                            onClearLogs = {
+                                viewModel.clearLogs()
+                                statusBanner = "Diagnostic logs cleared"
+                            },
+                        )
+                        AboutDeveloperSubMenu(
+                            autoCheckUpdates = prefs.autoCheckUpdates,
+                            updateState = updateState,
+                            onCheckUpdates = {
+                                viewModel.checkForUpdates(isTv = isTv) { res ->
+                                    statusBanner = when (res) {
+                                        is UpdateCheckState.UpdateAvailable ->
+                                            "Update v${res.info.latestVersion} available"
+                                        is UpdateCheckState.UpToDate ->
+                                            "You are on the latest version (v${res.currentVersion})"
+                                        is UpdateCheckState.Error -> res.message
+                                        else -> null
+                                    }
+                                }
+                            },
+                            onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                        )
+                        Text(
+                            text = "Aperture uses Trakt but is not endorsed or certified by Trakt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+
                 SettingsSubMenu.HUB -> Unit
             }
         }
 
+        // TV: dedicated two-pane layout (all options on the left, logo preview or content on the right)
+        if (isTv) {
+            val tvEntries = buildList {
+                add(
+                    TvSettingsEntrySpec(
+                        id = "account",
+                        groupTitle = "Account",
+                        title = "Accounts & sync",
+                        summary = if (connectedNames.isNotEmpty()) {
+                            "${connectedNames.joinToString(", ")} connected"
+                        } else {
+                            "Aperture, Trakt, MDBList & SIMKL"
+                        },
+                        previewDescription = "Manage your Aperture account, watch profiles, and connected trackers (Trakt, MDBList, SIMKL, AniList, IMDb).",
+                        icon = Icons.Rounded.AccountCircle,
+                        testTag = "settings_box_account",
+                        trailingValue = "$connectedAccountsCount/5 connected",
+                        leadingSlot = if (accountSession.signedIn) {
+                            {
+                                ProfileAvatar(
+                                    avatarData = accountSession.effectiveAvatar,
+                                    name = accountSession.effectiveDisplayName,
+                                    accentColorHex = accountSession.effectiveAccentHex,
+                                    size = 34.dp,
+                                    showBorder = true,
+                                    contentDescriptionText = "Active profile avatar",
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        subMenu = SettingsSubMenu.ACCOUNT,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "appearance",
+                        groupTitle = "Appearance",
+                        title = "Theme and layout",
+                        summary = "${currentUiStyle.label}, $surfaceSummary",
+                        previewDescription = "Switch between Classic Glass and Material Expressive styles, color palettes, and AMOLED dark surfaces.",
+                        icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) {
+                            Icons.Rounded.Layers
+                        } else {
+                            Icons.Rounded.AutoAwesome
+                        },
+                        testTag = "settings_box_appearance",
+                        trailingValue = "${currentUiStyle.label} · $surfaceSummary",
+                        subMenu = SettingsSubMenu.APPEARANCE,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "playback",
+                        groupTitle = "Playback",
+                        title = "Playback and subtitles",
+                        summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
+                        previewDescription = "Configure preferred quality, audio night mode, playback speed, subtitles, and default player target.",
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        testTag = "settings_box_playback",
+                        trailingValue = "${prefs.preferredQuality} quality",
+                        subMenu = SettingsSubMenu.PLAYBACK,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "manga_reader",
+                        groupTitle = "Playback",
+                        title = "Manga & Novel reader",
+                        summary = "${MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label} · ${MangaPageAnimation.fromKey(prefs.mangaPageAnimation).shortLabel}",
+                        previewDescription = "Customize page flip animation, two-page spread mode, reading theme, and typography for manga and novels.",
+                        icon = Icons.Rounded.AutoStories,
+                        testTag = "settings_box_manga_reader",
+                        trailingValue = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).shortLabel,
+                        subMenu = SettingsSubMenu.MANGA_READER,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "addons",
+                        groupTitle = "Addons",
+                        title = "Addons and repositories",
+                        summary = if (installedAddons.isEmpty()) {
+                            "Add sources for films, series, anime, manga, novels and sports"
+                        } else {
+                            "$enabledAddonsCount of ${installedAddons.size} enabled"
+                        },
+                        previewDescription = "Browse, install, reorder, toggle, or test addons and repositories across every media category.",
+                        icon = Icons.Rounded.Extension,
+                        testTag = "settings_box_addons",
+                        trailingValue = if (installedAddons.isNotEmpty()) {
+                            "$enabledAddonsCount/${installedAddons.size} enabled"
+                        } else {
+                            "None installed"
+                        },
+                        subMenu = SettingsSubMenu.ADDONS,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "link_to_tv",
+                        groupTitle = "Addons",
+                        title = "Link to TV",
+                        summary = "Show QR code & 6-digit code to receive addons from phone",
+                        previewDescription = "Open a secure local Wi-Fi QR code and 6-digit pairing code to send all addons (including .cs3 packages) straight from your phone.",
+                        icon = Icons.Rounded.QrCode2,
+                        testTag = "settings_box_link_to_tv",
+                        trailingValue = "QR & Code",
+                        actionHint = "Press OK to show QR & pairing code",
+                        onAction = { showTvLinkDialog = true },
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "gestures",
+                        groupTitle = "Controls & Safety",
+                        title = "Gestures and timing",
+                        summary = "$activeGestureCount on · ${prefs.seekStepSeconds}s seek",
+                        previewDescription = "Adjust seek step interval, swipe actions, and playback timing controls.",
+                        icon = Icons.Rounded.TouchApp,
+                        testTag = "settings_box_gestures",
+                        trailingValue = "${prefs.seekStepSeconds}s seek",
+                        subMenu = SettingsSubMenu.GESTURES,
+                    ),
+                )
+                if (!BuildConfig.SAFE_ONLY) {
+                    add(
+                        TvSettingsEntrySpec(
+                            id = "safety",
+                            groupTitle = "Controls & Safety",
+                            title = "Content safety",
+                            summary = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                            previewDescription = "Control mature content filtering for posters, catalogs, and stream playback.",
+                            icon = Icons.Rounded.Shield,
+                            testTag = "settings_box_safety",
+                            trailingValue = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                            subMenu = SettingsSubMenu.SAFETY,
+                        ),
+                    )
+                }
+                add(
+                    TvSettingsEntrySpec(
+                        id = "storage",
+                        groupTitle = "Data & App",
+                        title = "Storage and backup",
+                        summary = "Cache $cacheSize · History · Backups",
+                        previewDescription = "Manage image and media caches, watch history, search history, hidden categories, and JSON backups.",
+                        icon = Icons.Rounded.Storage,
+                        testTag = "settings_box_storage",
+                        trailingValue = cacheSize,
+                        subMenu = SettingsSubMenu.STORAGE,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "debug",
+                        groupTitle = "Data & App",
+                        title = "Debug and logs",
+                        summary = if (hubIssueCount > 0) "$hubIssueCount issues · $logSize" else logSize,
+                        previewDescription = "Inspect diagnostic logs, crashes, and build details or export logs for troubleshooting.",
+                        icon = Icons.Rounded.BugReport,
+                        testTag = "settings_box_debug",
+                        trailingValue = if (hubIssueCount > 0) "$hubIssueCount issues" else logSize,
+                        trailingValueColor = if (hubIssueCount > 0) ApertureColors.ErrorRed else Color.Unspecified,
+                        subMenu = SettingsSubMenu.DEBUG,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "about",
+                        groupTitle = "Data & App",
+                        title = "About and developer",
+                        summary = "v${BuildConfig.VERSION_NAME}",
+                        previewDescription = "Check for app updates, view version details, and access project links.",
+                        icon = Icons.Rounded.Info,
+                        testTag = "settings_box_about",
+                        trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
+                            "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion}"
+                        } else {
+                            "v${BuildConfig.VERSION_NAME}"
+                        },
+                        trailingValueColor = if (updateState is UpdateCheckState.UpdateAvailable) {
+                            ApertureColors.AccentWhite
+                        } else {
+                            Color.Unspecified
+                        },
+                        subMenu = SettingsSubMenu.ABOUT,
+                    ),
+                )
+            }
+
+            TvSettingsSplitPane(
+                entries = tvEntries,
+                openedMenu = if (activeMenu == SettingsSubMenu.HUB) null else activeMenu,
+                onOpenedMenuChange = { next ->
+                    if (next == SettingsSubMenu.DEBUG) viewModel.refreshLogs()
+                    activeMenu = next ?: SettingsSubMenu.HUB
+                },
+                resetSignal = tabExitResetSignal,
+                horizontalPadding = horizontalPadding,
+                renderSubMenuHeaderMeta = { menu -> menu.title to menu.subtitle },
+                showHeaderForSubMenu = { menu -> menu != SettingsSubMenu.ADDONS },
+                renderSubMenuBody = { menu -> renderSubMenuBody(menu, false) },
+            )
+        } else {
         // Phone & Tablet: full-screen mobile-style Hub stretched edge-to-edge -> full-screen submenus
         AnimatedContent(
             targetState = activeMenu,
@@ -1054,7 +1501,6 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.headlineLarge,
                                         color = ApertureColors.TextPrimary,
                                     )
-                                    moreMenuButton()
                                 }
                             }
                         }
@@ -1137,10 +1583,41 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+        )
+    }
+
+    if (showTvLinkDialog) {
+        TvQrTransferDialog(
+            state = tvTransferState,
+            onStartOrRestart = viewModel::startQrTransferServer,
+            onStop = viewModel::stopQrTransferServer,
+            onApproveNative = viewModel::approvePendingNativeTransfers,
+            onSkipNative = viewModel::skipPendingNativeTransfers,
+            onDismiss = {
+                showTvLinkDialog = false
+                viewModel.stopQrTransferServer()
+            },
+        )
+    }
+
+    if (showLinkToTvSenderDialog) {
+        val nativeCount = remember(installedAddons) { viewModel.countNativeAddons() }
+        LinkToTvDialog(
+            addonCount = installedAddons.size,
+            repoCount = addonRepositories.size,
+            nativeAddonCount = nativeCount,
+            uiState = linkToTvState,
+            onSendAddons = viewModel::sendAllAddonsToTv,
+            onReset = viewModel::resetLinkToTvState,
+            onDismiss = {
+                showLinkToTvSenderDialog = false
+                viewModel.resetLinkToTvState()
+            },
         )
     }
 
@@ -1410,6 +1887,36 @@ fun SettingsScreen(
         )
     }
 
+    if (showAniListDialog) {
+        AniListDialog(
+            session = aniListSession,
+            onSaveClientId = viewModel::saveAniListClientId,
+            onConnectBrowser = { viewModel.connectAniListBrowser(context) },
+            onSignInWithToken = viewModel::connectAniListToken,
+            onRefresh = viewModel::refreshAniList,
+            onCancelSignIn = viewModel::cancelAniListSignIn,
+            onDisconnect = {
+                viewModel.disconnectAniList()
+                statusBanner = "Disconnected AniList"
+            },
+            onDismiss = { showAniListDialog = false },
+        )
+    }
+
+    if (showImdbDialog) {
+        ImdbDialog(
+            onImportCsvUri = { uri, cb ->
+                viewModel.importImdbCsv(uri) { res ->
+                    res.onSuccess { summary ->
+                        statusBanner = "Imported ${summary.importedCount} IMDb titles into Watchlist"
+                    }
+                    cb(res)
+                }
+            },
+            onDismiss = { showImdbDialog = false },
+        )
+    }
+
     if (showLogsDialog) {
         AlertDialog(
             onDismissRequest = { showLogsDialog = false },
@@ -1558,20 +2065,31 @@ private fun SettingsHubRow(
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
     val resolvedTrailingColor = trailingValueColor.takeOrElse { ApertureColors.TextSecondary }
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
     val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 76.dp)
+            .defaultMinSize(minHeight = if (isIos) 68.dp else 76.dp)
             .apertureFocusRing(shape = shape)
             .clip(shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isIos) 14.dp else 16.dp),
     ) {
         if (leadingSlot != null) {
             leadingSlot()
+        } else if (isIos) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
         } else {
             Box(
                 modifier = Modifier

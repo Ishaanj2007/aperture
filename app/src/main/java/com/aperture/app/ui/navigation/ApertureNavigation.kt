@@ -68,7 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -430,6 +432,7 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded?openItem=true")
                                         },
                                         onSearchClick = { navigateToTopDestination(TopDestination.SEARCH) },
+                                        onOpenLibrary = { navigateToTopDestination(TopDestination.LIBRARY) },
                                         onAddonClick = { addonId ->
                                             val encoded = android.net.Uri.encode(addonId)
                                             navController.navigate("addon_browser/$encoded")
@@ -749,7 +752,9 @@ private fun ApertureGlassNavigationBar(
     onSelect: (TopDestination) -> Unit,
 ) {
     val useGlassUi = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiStyle = LocalUiStyle.current
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    val isIos = uiStyle == ApertureUiStyle.IOS
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
     val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
@@ -760,8 +765,12 @@ private fun ApertureGlassNavigationBar(
     val pureBlackColor = ApertureColors.PureBlack
     val glassBorderColor = ApertureColors.GlassBorder
     val glassBorderSubtleColor = ApertureColors.GlassBorderSubtle
-    val glassHighlight = remember(isExpressive, accentColor) {
-        if (isExpressive) lerp(Color.White, accentColor, 0.28f) else Color.White
+    val glassHighlight = remember(isExpressive, isIos, accentColor) {
+        when {
+            isIos -> accentColor
+            isExpressive -> lerp(Color.White, accentColor, 0.28f)
+            else -> Color.White
+        }
     }
 
     // Cache all static glass brushes so page swipes allocate zero gradients
@@ -831,6 +840,30 @@ private fun ApertureGlassNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isIos) {
+                // Single frosted 4-tab capsule where the active tab expands into icon + label
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(62.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = 0.55f),
+                            spotColor = Color.Black.copy(alpha = 0.72f),
+                        )
+                        .clip(CircleShape)
+                        .hazeEffect(hazeState, DockHaze)
+                        .background(dockGlassFill, shape = CircleShape)
+                        .border(width = 0.85.dp, brush = dockGlassBorder, shape = CircleShape),
+                ) {
+                    IosExpandingCapsuleDock(
+                        currentDest = currentDest,
+                        accountSession = accountSession,
+                        onSelect = onSelect,
+                    )
+                }
+            } else {
             val dockModifier = if (useGlassUi) {
                 Modifier
                     .weight(1f)
@@ -863,6 +896,7 @@ private fun ApertureGlassNavigationBar(
                     accountSession = accountSession,
                     useGlassUi = useGlassUi,
                     isExpressive = isExpressive,
+                    isIos = isIos,
                     glassHighlight = glassHighlight,
                     onSelect = onSelect,
                 )
@@ -941,6 +975,98 @@ private fun ApertureGlassNavigationBar(
                     modifier = Modifier.size(24.dp),
                 )
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosExpandingCapsuleDock(
+    currentDest: TopDestination,
+    accountSession: AccountSessionState,
+    onSelect: (TopDestination) -> Unit,
+) {
+    val accent = ApertureColors.AccentWhite
+    val activeBg = accent.copy(alpha = 0.16f)
+    val activeBorder = accent.copy(alpha = 0.30f)
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TopDestination.entries.forEach { dest ->
+            val selected = dest == currentDest
+            val interactionSource = remember { MutableInteractionSource() }
+            val tabWeight by animateFloatAsState(
+                targetValue = if (selected) 1.65f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "ios_nav_weight",
+            )
+            val padHorizontal by animateDpAsState(
+                targetValue = if (selected) 14.dp else 8.dp,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+                label = "ios_nav_pad",
+            )
+            val tint = if (selected) Color.White else ApertureColors.TextSecondary.copy(alpha = 0.72f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                modifier = Modifier
+                    .height(50.dp)
+                    .weight(tabWeight)
+                    .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
+                    .clip(CircleShape)
+                    .then(
+                        if (selected) {
+                            Modifier
+                                .background(activeBg, CircleShape)
+                                .border(0.75.dp, activeBorder, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelect(dest) },
+                    )
+                    .padding(horizontal = padHorizontal)
+                    .testTag("nav_${dest.route}"),
+            ) {
+                if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                    ProfileAvatar(
+                        avatarData = accountSession.effectiveAvatar,
+                        name = accountSession.effectiveDisplayName,
+                        accentColorHex = accountSession.effectiveAccentHex,
+                        size = 22.dp,
+                        showBorder = selected,
+                        contentDescriptionText = "Profile and Settings",
+                    )
+                } else {
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = dest.label,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                if (selected) {
+                    Text(
+                        text = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                            accountSession.effectiveDisplayName.substringBefore(' ').take(10)
+                        } else {
+                            dest.label
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -964,6 +1090,7 @@ private fun SlidingNavigationBarContent(
     accountSession: AccountSessionState,
     useGlassUi: Boolean,
     isExpressive: Boolean,
+    isIos: Boolean = false,
     glassHighlight: Color,
     onSelect: (TopDestination) -> Unit,
 ) {
@@ -974,14 +1101,29 @@ private fun SlidingNavigationBarContent(
 
     var isScrubbingBar by remember { mutableStateOf(false) }
     var scrubIndicatorFraction by remember { mutableFloatStateOf(selectedDockIndex.toFloat()) }
+    var scrubOverscrollPx by remember { mutableFloatStateOf(0f) }
+    var releaseOverscrollPx by remember { mutableFloatStateOf(0f) }
+    var scrubVelocityPx by remember { mutableFloatStateOf(0f) }
     var lastHapticTab by remember { mutableIntStateOf(selectedDockIndex) }
     val dragLift = remember { Animatable(0f) }
+    val overscrollAnim = remember { Animatable(0f) }
 
     LaunchedEffect(isScrubbingBar) {
         dragLift.animateTo(
             targetValue = if (isScrubbingBar) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
         )
+    }
+
+    LaunchedEffect(isScrubbingBar) {
+        if (!isScrubbingBar && abs(releaseOverscrollPx) > 0.25f) {
+            overscrollAnim.snapTo(releaseOverscrollPx)
+            releaseOverscrollPx = 0f
+            overscrollAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.58f, stiffness = 320f),
+            )
+        }
     }
 
     val pillVisibleAlpha by animateFloatAsState(
@@ -991,7 +1133,7 @@ private fun SlidingNavigationBarContent(
     )
     val pillVisibleScale by animateFloatAsState(
         targetValue = if (isSearchSelected && !isScrubbingBar) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 400f),
         label = "nav_pill_visible_scale",
     )
 
@@ -1003,9 +1145,9 @@ private fun SlidingNavigationBarContent(
         if (useGlassUi) {
             Brush.verticalGradient(
                 colors = listOf(
-                    glassHighlight.copy(alpha = 0.22f),
-                    glassHighlight.copy(alpha = 0.085f),
-                    glassHighlight.copy(alpha = 0.14f),
+                    glassHighlight.copy(alpha = 0.25f),
+                    glassHighlight.copy(alpha = 0.08f),
+                    glassHighlight.copy(alpha = 0.16f),
                 ),
             )
         } else {
@@ -1014,22 +1156,13 @@ private fun SlidingNavigationBarContent(
             )
         }
     }
-    val pillSheenBrush = remember(useGlassUi, glassHighlight) {
-        if (useGlassUi) {
-            Brush.radialGradient(
-                colors = listOf(glassHighlight.copy(alpha = 0.12f), Color.Transparent),
-            )
-        } else {
-            null
-        }
-    }
     val pillBorderBrush = remember(useGlassUi, glassHighlight, glassBorderSubtle) {
         if (useGlassUi) {
             Brush.verticalGradient(
                 colors = listOf(
-                    glassHighlight.copy(alpha = 0.46f),
+                    glassHighlight.copy(alpha = 0.56f),
                     Color.White.copy(alpha = 0.10f),
-                    glassHighlight.copy(alpha = 0.18f),
+                    glassHighlight.copy(alpha = 0.24f),
                 ),
             )
         } else {
@@ -1055,20 +1188,43 @@ private fun SlidingNavigationBarContent(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(4.dp),
+            .padding(4.dp)
+            .drawWithContent {
+                drawContent()
+                if (useGlassUi) {
+                    // Subtle optical specular sheen that tracks the liquid lens position across the glass rim
+                    val activePos = readActivePosition()
+                    val centerX = ((activePos + 0.5f) / tabCount.coerceAtLeast(1)) * size.width
+                    val sheenAlpha = 0.10f + 0.12f * dragLift.value
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                glassHighlight.copy(alpha = sheenAlpha),
+                                Color.Transparent,
+                            ),
+                            center = Offset(centerX, 0f),
+                            radius = size.height * 1.45f,
+                        ),
+                        center = Offset(centerX, 0f),
+                        radius = size.height * 1.45f,
+                    )
+                }
+            },
     ) {
         val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val maxOverscrollPx = with(density) { 10.dp.toPx() }
         val tabWidthDp = maxWidth / tabCount
         val tabWidthPx = totalWidthPx / tabCount
         val pillShape = CircleShape
         val pillHeight = 56.dp
 
-        // Refractive frosted-glass sliding lens behind the tabs (layout + draw phase only)
+        // Liquid-glass sliding lens behind tabs with optical rim, velocity stretch & rubber-band edge feel
         Box(
             modifier = Modifier
                 .offset {
+                    val edgeResistance = if (isScrubbingBar) scrubOverscrollPx else overscrollAnim.value
                     IntOffset(
-                        x = (readActivePosition() * tabWidthPx).roundToInt(),
+                        x = (readActivePosition() * tabWidthPx + edgeResistance).roundToInt(),
                         y = 0,
                     )
                 }
@@ -1076,59 +1232,102 @@ private fun SlidingNavigationBarContent(
                 .height(pillHeight)
                 .graphicsLayer {
                     val lift = dragLift.value
-                    val offsetMag = if (isScrubbingBar) 0.18f else abs(pagerState.currentPageOffsetFraction).coerceIn(0f, 0.5f) * 2f
-                    val stretchX = 1f + (0.06f * offsetMag) + (0.06f * lift)
-                    val stretchY = 1f + (0.04f * lift)
+                    val offsetMag = if (isScrubbingBar) {
+                        val velBoost = (abs(scrubVelocityPx) / 28f).coerceIn(0f, 0.7f)
+                        0.22f + velBoost
+                    } else {
+                        abs(pagerState.currentPageOffsetFraction).coerceIn(0f, 0.5f) * 2f
+                    }
+                    // Fluid droplet elongation while gliding between tabs; compresses gently on edges
+                    val edgeSquish = (abs(if (isScrubbingBar) scrubOverscrollPx else overscrollAnim.value) / maxOverscrollPx.coerceAtLeast(1f)) * 0.05f
+                    val stretchX = (1f + (0.07f * offsetMag) + (0.06f * lift) - edgeSquish).coerceIn(0.92f, 1.18f)
+                    val stretchY = (1f + (0.045f * lift) + (edgeSquish * 0.5f)).coerceIn(0.95f, 1.10f)
                     scaleX = pillVisibleScale * stretchX
                     scaleY = pillVisibleScale * stretchY
                     alpha = pillVisibleAlpha
                 }
                 .clip(pillShape)
                 .background(brush = pillFillBrush, shape = pillShape)
-                .then(
-                    if (pillSheenBrush != null) {
-                        Modifier.background(brush = pillSheenBrush, shape = pillShape)
-                    } else {
-                        Modifier
-                    },
-                )
+                .drawWithContent {
+                    drawContent()
+                    if (useGlassUi) {
+                        // Crisp curved top refraction glint characteristic of liquid glass droplets
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    glassHighlight.copy(alpha = 0.22f + 0.10f * dragLift.value),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.12f),
+                                radius = size.width * 0.65f,
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.12f),
+                            radius = size.width * 0.65f,
+                        )
+                    }
+                }
                 .border(
-                    width = if (useGlassUi) 1.05.dp else 0.5.dp,
+                    width = if (useGlassUi) 1.1.dp else 0.5.dp,
                     brush = pillBorderBrush,
                     shape = pillShape,
                 ),
         )
 
-        // Interactive row supporting taps and buttery-smooth horizontal finger scrubbing
+        // Interactive row supporting taps, velocity-aware flicks & rubber-band liquid scrubbing
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(tabWidthPx, selectedDockIndex) {
+                    var lastX = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { startOffset ->
                             isScrubbingBar = true
+                            lastX = startOffset.x
+                            scrubVelocityPx = 0f
+                            scrubOverscrollPx = 0f
                             val rawPos = ((startOffset.x / tabWidthPx) - 0.5f).coerceIn(0f, maxDockIndex)
                             scrubIndicatorFraction = rawPos
                             lastHapticTab = rawPos.roundToInt().coerceIn(0, tabCount - 1)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
-                        onHorizontalDrag = { change, _ ->
+                        onHorizontalDrag = { change, dragAmount ->
                             change.consume()
-                            val rawPos = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxDockIndex)
-                            scrubIndicatorFraction = rawPos
-                            val nearestTab = rawPos.roundToInt().coerceIn(0, tabCount - 1)
+                            scrubVelocityPx = (change.position.x - lastX) * 0.65f + scrubVelocityPx * 0.35f
+                            lastX = change.position.x
+                            val unbounded = (change.position.x / tabWidthPx) - 0.5f
+                            val clamped = unbounded.coerceIn(0f, maxDockIndex)
+                            scrubIndicatorFraction = clamped
+                            val overscrollRaw = (unbounded - clamped) * tabWidthPx
+                            // Soft asymptotic rubber-band resistance at dock edges
+                            scrubOverscrollPx = if (abs(overscrollRaw) > 0.5f) {
+                                val sign = if (overscrollRaw >= 0f) 1f else -1f
+                                sign * (maxOverscrollPx * (1f - 1f / (1f + abs(overscrollRaw) / (maxOverscrollPx * 2.4f))))
+                            } else {
+                                0f
+                            }
+                            val nearestTab = clamped.roundToInt().coerceIn(0, tabCount - 1)
                             if (nearestTab != lastHapticTab) {
                                 lastHapticTab = nearestTab
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                            // Keep unused warning away
+                            if (dragAmount.isNaN()) Unit
                         },
                         onDragEnd = {
-                            val finalTab = scrubIndicatorFraction.roundToInt().coerceIn(0, tabCount - 1)
+                            val projected = (scrubIndicatorFraction + (scrubVelocityPx / tabWidthPx) * 2.2f)
+                                .coerceIn(0f, maxDockIndex)
+                            val finalTab = projected.roundToInt().coerceIn(0, tabCount - 1)
+                            releaseOverscrollPx = scrubOverscrollPx
                             isScrubbingBar = false
-                            // Commit navigation once on release so competing pager animations never stall dragging
+                            scrubVelocityPx = 0f
+                            scrubOverscrollPx = 0f
                             onSelect(dockTabs[finalTab])
                         },
                         onDragCancel = {
+                            releaseOverscrollPx = scrubOverscrollPx
                             isScrubbingBar = false
+                            scrubVelocityPx = 0f
+                            scrubOverscrollPx = 0f
                         },
                     )
                 },
@@ -1148,18 +1347,18 @@ private fun SlidingNavigationBarContent(
                     }
                 }
                 val interactionSource = remember { MutableInteractionSource() }
-                val liftPx = with(density) { 1.dp.toPx() }
+                val liftPx = with(density) { 1.5.dp.toPx() }
                 val itemTint = if (isHighlighted) {
-                    Color.White
+                    if (isIos) ApertureColors.AccentWhite else Color.White
                 } else {
-                    ApertureColors.TextSecondary.copy(alpha = 0.82f)
+                    ApertureColors.TextSecondary.copy(alpha = 0.80f)
                 }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .height(pillHeight)
-                        .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.94f)
+                        .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
                         .apertureFocusRing(shape = pillShape, focusedScale = 1.03f)
                         .clip(pillShape)
                         .clickable(
@@ -1178,7 +1377,7 @@ private fun SlidingNavigationBarContent(
                             } else {
                                 (1f - abs(readActivePosition() - index)).coerceIn(0f, 1f)
                             }
-                            val s = 1f + (0.08f * proximity)
+                            val s = 1f + (0.10f * proximity) + (0.04f * dragLift.value * proximity)
                             scaleX = s
                             scaleY = s
                             translationY = -liftPx * proximity
