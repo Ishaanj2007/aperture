@@ -2,7 +2,6 @@ package com.aperture.app.data.cast
 
 import android.content.Context
 import android.net.Uri
-import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -49,16 +48,11 @@ class LocalLanMediaServer(
     private val sourceHeaders: Map<String, String>,
     private val title: String,
     private val initialPositionSec: Long = 0L,
+    baseOkHttpClient: OkHttpClient,
 ) {
     private val running = AtomicBoolean(false)
     private val executor = Executors.newCachedThreadPool()
-    private val proxyClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
-        .followRedirects(true)
-        .build()
+    private val proxyClient: OkHttpClient = buildProxyClient(baseOkHttpClient)
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -349,6 +343,15 @@ class LocalLanMediaServer(
 
     companion object {
         private const val STREAM_BUFFER_BYTES = 256 * 1024
+
+        internal fun buildProxyClient(baseOkHttpClient: OkHttpClient): OkHttpClient =
+            baseOkHttpClient.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .build()
+
         fun isLocalSource(url: String): Boolean {
             val lower = url.trim().lowercase(Locale.ROOT)
             return lower.startsWith("file://") || lower.startsWith("content://") || lower.startsWith("/")
