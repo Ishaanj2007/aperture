@@ -19,4 +19,4 @@
 *-debug.log
 __pycache__/
 *.pyc
-
+app/google-services.json
