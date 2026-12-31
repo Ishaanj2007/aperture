@@ -1570,12 +1570,45 @@ fun ErrorStateView(
     }
 }
 
+internal data class RefreshMessage(
+    val title: String,
+    val subtitle: String,
+)
+
+internal val HomeRefreshMessages: List<RefreshMessage> = listOf(
+    RefreshMessage(
+        title = "Warming up the shelf…",
+        subtitle = "Checking for anything new",
+    ),
+    RefreshMessage(
+        title = "Finding something good for tonight…",
+        subtitle = "Refreshing your catalog rows",
+    ),
+    RefreshMessage(
+        title = "Grabbing the latest picks…",
+        subtitle = "Just a moment while things settle",
+    ),
+    RefreshMessage(
+        title = "Dusting off the projector…",
+        subtitle = "Pulling in fresh releases",
+    ),
+    RefreshMessage(
+        title = "Rounding up what’s new…",
+        subtitle = "Syncing live catalog rows",
+    ),
+    RefreshMessage(
+        title = "Cueing up the lineup…",
+        subtitle = "Making sure everything’s fresh",
+    ),
+)
+
 @Composable
 fun HomeRefreshingBanner(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val message = remember { HomeRefreshMessages.random() }
     GlassPanel(
         shape = RoundedCornerShape(if (isExpressive) 22.dp else 16.dp),
         modifier = modifier
@@ -1605,14 +1638,14 @@ fun HomeRefreshingBanner(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Refreshing page to get exact new content…",
+                            text = message.title,
                             style = MaterialTheme.typography.labelLarge,
                             color = ApertureColors.TextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Updating live catalog rows",
+                            text = message.subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = ApertureColors.TextTertiary,
                             maxLines = 1,
