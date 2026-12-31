@@ -1,6 +1,8 @@
 package com.aperture.app.ui.screens.details
 
 import androidx.compose.animation.AnimatedVisibility
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -403,9 +405,12 @@ fun DetailsScreen(
                     detail.contentRating,
                 )
                 val listState = rememberLazyListState()
+                val statusBarHazeState = rememberHazeState()
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(statusBarHazeState),
                     contentPadding = PaddingValues(bottom = 80.dp),
                 ) {
                     item(key = "hero") {
@@ -810,7 +815,7 @@ fun DetailsScreen(
                         item(key = "cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
                     }
                 }
-                StatusBarScrim(listState)
+                StatusBarScrim(listState, hazeState = statusBarHazeState)
 
                 if (showInfoDialog) {
                     val providerNames = state.providerResults

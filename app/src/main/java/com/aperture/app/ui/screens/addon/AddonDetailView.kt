@@ -1,6 +1,8 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -479,12 +481,14 @@ fun AddonDetailView(
         statusLabel,
     )
 
+    val statusBarHazeState = rememberHazeState()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val gridColumns = adaptivePosterColumns(maxWidth)
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .hazeSource(statusBarHazeState)
             .background(ApertureColors.PureBlack),
         contentPadding = PaddingValues(bottom = bottomContentPadding),
     ) {
@@ -1222,7 +1226,7 @@ fun AddonDetailView(
         }
     }
     }
-    StatusBarScrim(listState)
+    StatusBarScrim(listState, hazeState = statusBarHazeState)
 
     if (showInfoDialog) {
         val providerStatus = when {

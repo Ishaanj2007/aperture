@@ -1,7 +1,10 @@
 package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -39,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +62,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureMotion
 
@@ -318,26 +327,83 @@ fun <T> SortMenuButton(
     }
 }
 
-/** Keeps the clock and battery readable once content scrolls behind them. */
+/** Keeps the clock and battery readable with a progressive backdrop blur once content scrolls behind them. */
 @Composable
-fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
-    val color = ApertureColors.PureBlack
-    Box(
-        modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 400f).coerceAtMost(1f)
+fun StatusBarScrim(
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+) {
+    val baseColor = ApertureColors.PureBlack
+    val isLight = ApertureColors.IsLight
+    val useHazeBlur = hazeState != null && LocalSubtleBlur.current && !LocalIsTv.current
+
+    val targetAlpha by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 280f).coerceIn(0f, 1f)
             }
-            .background(
-                Brush.verticalGradient(
-                    0f to color.copy(alpha = 0.96f),
-                    0.7f to color.copy(alpha = 0.88f),
-                    1f to color.copy(alpha = 0f),
-                ),
-            )
-            .statusBarsPadding()
-            .height(18.dp),
+        }
+    }
+    val scrimAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 180),
+        label = "statusBarScrimAlpha",
     )
+
+    if (useHazeBlur) {
+        val hazeStyle = remember(baseColor, isLight) {
+            HazeStyle(
+                backgroundColor = baseColor,
+                tints = listOf(HazeTint(baseColor.copy(alpha = if (isLight) 0.42f else 0.34f))),
+                blurRadius = 20.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(baseColor.copy(alpha = if (isLight) 0.88f else 0.86f)),
+            )
+        }
+        Box(
+            modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = scrimAlpha }
+                .hazeEffect(state = hazeState!!, style = hazeStyle) {
+                    blurEnabled = true
+                    progressive = HazeProgressive.verticalGradient(
+                        easing = EaseIn,
+                        startY = 0f,
+                        startIntensity = 1f,
+                        endY = Float.POSITIVE_INFINITY,
+                        endIntensity = 0f,
+                        preferPerformance = true,
+                    )
+                }
+                .background(
+                    Brush.verticalGradient(
+                        0f to baseColor.copy(alpha = if (isLight) 0.46f else 0.40f),
+                        0.55f to baseColor.copy(alpha = if (isLight) 0.18f else 0.16f),
+                        1f to Color.Transparent,
+                    ),
+                )
+                .statusBarsPadding()
+                .height(26.dp),
+        )
+    } else {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = scrimAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        0f to baseColor.copy(alpha = 0.94f),
+                        0.7f to baseColor.copy(alpha = 0.72f),
+                        1f to Color.Transparent,
+                    ),
+                )
+                .statusBarsPadding()
+                .height(18.dp),
+        )
+    }
 }
 
 /** Reading is slow enough for the screen to time out, so pages keep it awake. */

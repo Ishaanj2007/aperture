@@ -1,6 +1,8 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -872,6 +874,7 @@ private fun NativeAddonHomeContent(
             modifier = Modifier.fillMaxSize(),
         ) {
             val listState = rememberLazyListState()
+            val statusBarHazeState = rememberHazeState()
             val heroScope = rememberCoroutineScope()
             var heroHadFocus by remember { mutableStateOf(false) }
             val filteredRows = remember(state.filteredItems, gridColumns) {
@@ -882,7 +885,9 @@ private fun NativeAddonHomeContent(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(statusBarHazeState),
                 contentPadding = PaddingValues(bottom = if (isHostedInHome) 114.dp else 36.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
             ) {
@@ -1267,7 +1272,7 @@ private fun NativeAddonHomeContent(
                 }
             }
         }
-                        StatusBarScrim(listState)
+                        StatusBarScrim(listState, hazeState = statusBarHazeState)
     }
 }
 }
