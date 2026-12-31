@@ -156,23 +156,17 @@ fun HeroCarousel(
                 .testTag("home_hero"),
         ) {
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-            val isCompactHeight = screenHeight < 520.dp
             when {
                 isTv -> {
                     StaticTvSpotlightHero(titles.first(), (screenHeight * 0.78f).coerceIn(360.dp, 640.dp), playLabel, onOpen, onPlay, header)
                 }
                 maxWidth >= 700.dp -> {
-                    val cardHeight = if (isCompactHeight) {
-                        (screenHeight * 0.56f).coerceIn(200.dp, 260.dp)
-                    } else {
-                        (screenHeight * 0.62f).coerceIn(360.dp, 580.dp)
-                    }
+                    val cardHeight = (screenHeight * 0.62f).coerceIn(360.dp, 580.dp)
                     TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
                 else -> {
-                    val minHeight = if (isCompactHeight) (screenHeight * 0.56f).coerceAtLeast(180.dp) else 300.dp
                     val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
-                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(minHeight), playLabel, onOpen, onPlay, onAmbientTintChanged, header)
+                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
             }
         }
@@ -404,29 +398,25 @@ private fun TabletCardHero(
                             ),
                         ),
                 )
-                val isCompactHero = cardHeight <= 260.dp
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = 640.dp)
                         .fillMaxWidth()
-                        .padding(
-                            horizontal = if (isCompactHero) 20.dp else 28.dp,
-                            vertical = if (isCompactHero) 14.dp else 22.dp,
-                        ),
+                        .padding(horizontal = 28.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactHero) 5.dp else 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = item.title,
-                        style = if (isCompactHero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displaySmall,
                         color = Color.White,
                         textAlign = TextAlign.Center,
-                        maxLines = if (isCompactHero) 1 else 2,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     TitleMetaLine(item, color = Color.White.copy(alpha = 0.80f), maxGenres = 3)
-                    if (!isCompactHero && item.description.isNotBlank()) {
+                    if (item.description.isNotBlank()) {
                         Text(
                             text = item.description,
                             style = MaterialTheme.typography.bodyMedium,
