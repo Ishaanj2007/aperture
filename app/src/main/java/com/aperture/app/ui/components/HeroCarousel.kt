@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -43,11 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,8 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,8 +80,42 @@ private const val AUTO_ADVANCE_MS = 7000L
 // Enough laps that nobody reaches an end; starting in the middle lets both directions wrap.
 private const val LOOP_LAPS = 1000
 
-/** Current vertical pull-to-refresh translation (px) applied to the foreground LazyColumn. */
-internal val LocalPullToRefreshOffsetPx = compositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
+/**
+ * Stationary artwork-derived ambient backdrop rendered as a sibling behind PullToRefreshBox
+ * so pulling the foreground LazyColumn downward never drags or clips the gradient.
+ */
+@Composable
+internal fun StationaryHeroAmbientBackdrop(
+    targetTint: Color,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val background = ApertureColors.PureBlack
+    val tint by animateColorAsState(
+        targetValue = targetTint.takeOrElse { background },
+        animationSpec = tween(900),
+        label = "stationary_hero_tint",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = if (listState.firstVisibleItemIndex > 0) {
+                    0f
+                } else {
+                    (1f - listState.firstVisibleItemScrollOffset / (size.height * 0.85f).coerceAtLeast(1f))
+                        .coerceIn(0f, 1f)
+                }
+            }
+            .drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)),
+                    ),
+                )
+            },
+    )
+}
 
 /**
  * Featured titles at the top of Home. Phones get peeking poster cards on a backdrop tinted by the
@@ -98,6 +128,7 @@ fun HeroCarousel(
     onPlay: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     playLabel: String = "Play",
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val allowNsfw = LocalAllowNsfw.current
@@ -131,11 +162,11 @@ fun HeroCarousel(
                 }
                 maxWidth >= 700.dp -> {
                     val cardHeight = (screenHeight * 0.62f).coerceIn(360.dp, 580.dp)
-                    TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, header)
+                    TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
                 else -> {
                     val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
-                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, header)
+                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
             }
         }
@@ -170,35 +201,36 @@ private fun PosterHero(
     playLabel: String,
     onOpen: (MediaItem) -> Unit,
     onPlay: (MediaItem) -> Unit,
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val background = ApertureColors.PureBlack
     val current = titles[pagerState.currentPage % titles.size]
+    val rawTint = rememberArtworkTint(current.posterUrl)
+    LaunchedEffect(rawTint, onAmbientTintChanged) {
+        onAmbientTintChanged?.invoke(rawTint)
+    }
     val tint by animateColorAsState(
-        targetValue = rememberArtworkTint(current.posterUrl).takeOrElse { background },
+        targetValue = rawTint.takeOrElse { background },
         animationSpec = tween(900),
         label = "hero_tint",
     )
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
-    val pullOffsetPx = LocalPullToRefreshOffsetPx.current
     val shape = RoundedCornerShape(32.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
-                val offsetY = pullOffsetPx.value.coerceAtLeast(0f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)),
-                        startY = -offsetY,
-                        endY = size.height,
-                    ),
-                    topLeft = Offset(0f, -offsetY),
-                    size = Size(size.width, size.height + offsetY),
-                )
-            },
+            .then(
+                if (onAmbientTintChanged == null) {
+                    Modifier.drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f))))
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -284,35 +316,36 @@ private fun TabletCardHero(
     playLabel: String,
     onOpen: (MediaItem) -> Unit,
     onPlay: (MediaItem) -> Unit,
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val background = ApertureColors.PureBlack
     val current = titles[pagerState.currentPage % titles.size]
+    val rawTint = rememberArtworkTint(current.backdropUrl.ifBlank { current.posterUrl })
+    LaunchedEffect(rawTint, onAmbientTintChanged) {
+        onAmbientTintChanged?.invoke(rawTint)
+    }
     val tint by animateColorAsState(
-        targetValue = rememberArtworkTint(current.backdropUrl.ifBlank { current.posterUrl }).takeOrElse { background },
+        targetValue = rawTint.takeOrElse { background },
         animationSpec = tween(900),
         label = "tablet_hero_tint",
     )
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
-    val pullOffsetPx = LocalPullToRefreshOffsetPx.current
     val shape = RoundedCornerShape(32.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
-                val offsetY = pullOffsetPx.value.coerceAtLeast(0f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f)),
-                        startY = -offsetY,
-                        endY = size.height,
-                    ),
-                    topLeft = Offset(0f, -offsetY),
-                    size = Size(size.width, size.height + offsetY),
-                )
-            },
+            .then(
+                if (onAmbientTintChanged == null) {
+                    Modifier.drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f))))
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,7 +65,6 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -110,7 +110,7 @@ import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
-import com.aperture.app.ui.components.LocalPullToRefreshOffsetPx
+import com.aperture.app.ui.components.StationaryHeroAmbientBackdrop
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
@@ -880,27 +880,20 @@ private fun NativeAddonHomeContent(
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
         label = "addon_home_pull_settle",
     )
-    val pullOffsetPxState = remember(useManualHomePull, pullMaxOffsetPx) {
-        derivedStateOf {
-            if (!useManualHomePull) {
-                0f
-            } else {
-                val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
-                val effectiveFraction = if (state.isManualRefreshing) {
-                    maxOf(rawPull, animatedPullFraction)
-                } else if (rawPull > 0f) {
-                    rawPull
-                } else {
-                    animatedPullFraction
-                }
-                effectiveFraction * pullMaxOffsetPx
-            }
-        }
-    }
-
+    val listState = rememberLazyListState()
+    var heroAmbientTint by remember { mutableStateOf(Color.Unspecified) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridColumns = adaptivePosterColumns(maxWidth)
         val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
+        if (!isTv && !state.isSearchActive && state.featuredBanners.isNotEmpty()) {
+            StationaryHeroAmbientBackdrop(
+                targetTint = heroAmbientTint,
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .height((maxHeight * 0.78f).coerceAtLeast(420.dp)),
+            )
+        }
         PullToRefreshBox(
             isRefreshing = if (isHostedInHome) state.isManualRefreshing else state.isRefreshing,
             onRefresh = {
@@ -927,7 +920,6 @@ private fun NativeAddonHomeContent(
             },
             modifier = Modifier.fillMaxSize(),
         ) {
-            val listState = rememberLazyListState()
             val statusBarHazeState = rememberHazeState()
             val heroScope = rememberCoroutineScope()
             var heroHadFocus by remember { mutableStateOf(false) }
@@ -937,7 +929,6 @@ private fun NativeAddonHomeContent(
             val searchRows = remember(state.searchResults, gridColumns) {
                 state.searchResults.chunked(gridColumns)
             }
-            CompositionLocalProvider(LocalPullToRefreshOffsetPx provides pullOffsetPxState) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -945,7 +936,15 @@ private fun NativeAddonHomeContent(
                     .then(
                         if (useManualHomePull) {
                             Modifier.graphicsLayer {
-                                translationY = pullOffsetPxState.value
+                                val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
+                                val effectiveFraction = if (state.isManualRefreshing) {
+                                    maxOf(rawPull, animatedPullFraction)
+                                } else if (rawPull > 0f) {
+                                    rawPull
+                                } else {
+                                    animatedPullFraction
+                                }
+                                translationY = effectiveFraction * pullMaxOffsetPx
                             }
                         } else {
                             Modifier
@@ -998,6 +997,7 @@ private fun NativeAddonHomeContent(
                             onPlay = if (isReadingHero) onOpenItem else onQuickPlay,
                             playLabel = if (isReadingHero) "Read" else "Play",
                             modifier = heroFocusMod,
+                            onAmbientTintChanged = if (!isTv) { tint -> heroAmbientTint = tint } else null,
                             header = topBar,
                         )
                     }
@@ -1341,7 +1341,6 @@ private fun NativeAddonHomeContent(
                 }
             }
         }
-            }
                         StatusBarScrim(listState, hazeState = statusBarHazeState)
     }
 }

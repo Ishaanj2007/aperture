@@ -90,9 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,7 +138,7 @@ import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
-import com.aperture.app.ui.components.LocalPullToRefreshOffsetPx
+import com.aperture.app.ui.components.StationaryHeroAmbientBackdrop
 import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.PullToRefreshHeader
 import com.aperture.app.ui.components.RefreshMessagePicker
@@ -460,26 +458,20 @@ fun HomeScreen(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
                     label = "home_pull_settle",
                 )
-                val pullOffsetPxState = remember(isTv, pullMaxOffsetPx) {
-                    derivedStateOf {
-                        if (isTv) {
-                            0f
-                        } else {
-                            val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
-                            val effectiveFraction = if (uiState.isManualRefreshing) {
-                                maxOf(rawPull, animatedPullFraction)
-                            } else if (rawPull > 0f) {
-                                rawPull
-                            } else {
-                                animatedPullFraction
-                            }
-                            effectiveFraction * pullMaxOffsetPx
-                        }
-                    }
-                }
+                val listState = rememberLazyListState()
+                var heroAmbientTint by remember { mutableStateOf(Color.Unspecified) }
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
                     val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
+                    if (!isTv) {
+                        StationaryHeroAmbientBackdrop(
+                            targetTint = heroAmbientTint,
+                            listState = listState,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .height((maxHeight * 0.78f).coerceAtLeast(420.dp)),
+                        )
+                    }
                     PullToRefreshBox(
                         isRefreshing = uiState.isManualRefreshing,
                         onRefresh = {
@@ -500,13 +492,11 @@ fun HomeScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        val listState = rememberLazyListState()
                         val statusBarHazeState = rememberHazeState()
                         var heroHadFocus by remember { mutableStateOf(false) }
                         val filteredRows = remember(uiState.filteredItems, gridColumns) {
                             uiState.filteredItems.chunked(gridColumns)
                         }
-                        CompositionLocalProvider(LocalPullToRefreshOffsetPx provides pullOffsetPxState) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -514,7 +504,15 @@ fun HomeScreen(
                                 .then(
                                     if (!isTv) {
                                         Modifier.graphicsLayer {
-                                            translationY = pullOffsetPxState.value
+                                            val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
+                                            val effectiveFraction = if (uiState.isManualRefreshing) {
+                                                maxOf(rawPull, animatedPullFraction)
+                                            } else if (rawPull > 0f) {
+                                                rawPull
+                                            } else {
+                                                animatedPullFraction
+                                            }
+                                            translationY = effectiveFraction * pullMaxOffsetPx
                                         }
                                     } else {
                                         Modifier
@@ -555,6 +553,7 @@ fun HomeScreen(
                                     onPlay = handleMediaClick,
                                     playLabel = "Watch",
                                     modifier = heroFocusMod,
+                                    onAmbientTintChanged = if (!isTv) { tint -> heroAmbientTint = tint } else null,
                                     header = topBar,
                                 )
                                 uiState.isLoading || uiState.isRefreshing -> HeroSkeleton(topBar)
@@ -812,7 +811,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                        }
                         StatusBarScrim(listState, hazeState = statusBarHazeState)
                     }
                 }
