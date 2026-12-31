@@ -4,6 +4,7 @@ import com.aperture.app.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -133,6 +134,7 @@ import com.aperture.app.ui.screens.settings.SettingsScreen
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
 import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -808,13 +810,46 @@ private fun ApertureGlassNavigationBar(
     }
 
     val isLightPalette = ApertureColors.IsLight
+    val subtleBlurEnabled = LocalSubtleBlur.current
+    val useBackdropBlur = subtleBlurEnabled && (useGlassUi || isIos)
+    // Theme-aware frosted glass for the dock pill/search circle and progressive scrim behind them.
+    val dockHazeStyle = remember(pureBlackColor, isLightPalette) {
+        if (isLightPalette) {
+            HazeStyle(
+                backgroundColor = Color(0xFFF6F7FB),
+                tints = listOf(HazeTint(Color(0x52F6F7FB))),
+                blurRadius = 30.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(Color(0xDCF6F7FB)),
+            )
+        } else {
+            DockHaze
+        }
+    }
+    val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
+        HazeStyle(
+            backgroundColor = pureBlackColor,
+            tints = listOf(HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.34f else 0.26f))),
+            blurRadius = 22.dp,
+            noiseFactor = 0f,
+            fallbackTint = HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.78f else 0.74f)),
+        )
+    }
     // Cache all static glass brushes so page swipes allocate zero gradients
-    val scrimBrush = remember(useGlassUi, pureBlackColor) {
+    val scrimBrush = remember(useGlassUi, useBackdropBlur, pureBlackColor) {
         Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.22f else 0.72f),
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else 0.90f),
+                pureBlackColor.copy(alpha = when {
+                    useBackdropBlur -> 0.14f
+                    useGlassUi -> 0.22f
+                    else -> 0.72f
+                }),
+                pureBlackColor.copy(alpha = when {
+                    useBackdropBlur -> 0.42f
+                    useGlassUi -> 0.56f
+                    else -> 0.90f
+                }),
             ),
         )
     }
@@ -881,6 +916,23 @@ private fun ApertureGlassNavigationBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (useBackdropBlur) {
+                    Modifier.hazeEffect(state = hazeState, style = backdropHazeStyle) {
+                        blurEnabled = true
+                        progressive = HazeProgressive.verticalGradient(
+                            easing = EaseOut,
+                            startY = 0f,
+                            startIntensity = 0f,
+                            endY = Float.POSITIVE_INFINITY,
+                            endIntensity = 1f,
+                            preferPerformance = true,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .background(scrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -905,7 +957,7 @@ private fun ApertureGlassNavigationBar(
                         spotColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.20f else 0.72f),
                     )
                     .clip(CircleShape)
-                    .hazeEffect(hazeState, DockHaze)
+                    .hazeEffect(hazeState, dockHazeStyle)
                     .background(dockGlassFill, shape = CircleShape)
                     .border(width = if (isIos && isLightPalette) 0.6.dp else 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
             } else {
@@ -963,7 +1015,7 @@ private fun ApertureGlassNavigationBar(
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
                     .then(
-                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, DockHaze) else Modifier.background(Color(0xEB0E0E12)),
+                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, dockHazeStyle) else Modifier.background(Color(0xEB0E0E12)),
                     )
                     .then(
                         if (useGlassUi || isIos) {
