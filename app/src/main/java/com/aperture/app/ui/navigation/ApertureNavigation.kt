@@ -2,6 +2,7 @@ package com.aperture.app.ui.navigation
 
 import com.aperture.app.BuildConfig
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -14,7 +15,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,10 +31,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -77,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -676,20 +682,48 @@ fun ApertureNavHost(
             if (isTv) {
                 navHostContent(Modifier.fillMaxSize())
             } else {
+                val dockController = rememberScrollAwareDockController()
+                val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+                LaunchedEffect(currentRoute, pagerState.currentPage, isSettingsSubMenuOpen, isHomeDetailOpen) {
+                    dockController.show()
+                }
+
                 Scaffold(
                     containerColor = ApertureColors.PureBlack,
                     bottomBar = {
                         if (showBottomBar) {
-                            ApertureGlassNavigationBar(
-                                hazeState = hazeState,
-                                pagerState = pagerState,
-                                accountSession = accountSession,
-                                onSelect = ::navigateToTopDestination,
-                            )
+                            AnimatedVisibility(
+                                visible = dockController.isVisible && !isImeVisible,
+                                enter = slideInVertically(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                    initialOffsetY = { fullHeight -> fullHeight },
+                                ) + fadeIn(
+                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                ),
+                                exit = slideOutVertically(
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                    targetOffsetY = { fullHeight -> fullHeight },
+                                ) + fadeOut(
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                ),
+                            ) {
+                                ApertureGlassNavigationBar(
+                                    hazeState = hazeState,
+                                    pagerState = pagerState,
+                                    accountSession = accountSession,
+                                    onSelect = ::navigateToTopDestination,
+                                )
+                            }
                         }
                     },
                 ) { _ ->
-                    navHostContent(Modifier.fillMaxSize().hazeSource(hazeState))
+                    navHostContent(
+                        Modifier
+                            .fillMaxSize()
+                            .nestedScroll(dockController.nestedScrollConnection)
+                            .hazeSource(hazeState),
+                    )
                 }
             }
 
