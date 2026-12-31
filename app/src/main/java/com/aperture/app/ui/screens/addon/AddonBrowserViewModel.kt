@@ -153,6 +153,7 @@ data class AddonBrowserUiState(
     // Native Home/Browse feed
     val isLoadingFeed: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isManualRefreshing: Boolean = false,
     val featuredBanners: List<MediaItem> = emptyList(),
     val sections: List<HomeSection> = emptyList(),
     val feedError: String? = null,
@@ -903,31 +904,45 @@ class AddonBrowserViewModel @Inject constructor(
         )
     }
 
+    /** Triggered exclusively by a user pull-to-refresh gesture. */
+    fun manualRefreshFeed() {
+        if (_uiState.value.isManualRefreshing) return
+        _uiState.update { it.copy(isManualRefreshing = true) }
+        val job = startRefreshJob()
+        if (job == null) {
+            _uiState.update { it.copy(isManualRefreshing = false) }
+            return
+        }
+        job.invokeOnCompletion {
+            _uiState.update { it.copy(isManualRefreshing = false) }
+        }
+    }
+
     fun refreshFeed() {
+        startRefreshJob()
+    }
+
+    private fun startRefreshJob(): kotlinx.coroutines.Job? {
         val state = _uiState.value
         if (state.isVirtualMdblistCatalog) {
-            loadVirtualMdblistFeed(forceRefresh = true)
-            return
+            return loadVirtualMdblistFeed(forceRefresh = true)
         }
         if (state.isVirtualTraktCatalog) {
-            loadVirtualTraktFeed(forceRefresh = true)
-            return
+            return loadVirtualTraktFeed(forceRefresh = true)
         }
         if (state.isVirtualSimklCatalog) {
-            loadVirtualSimklFeed(forceRefresh = true)
-            return
+            return loadVirtualSimklFeed(forceRefresh = true)
         }
         if (state.isVirtualAniListCatalog) {
             val mediaType = if (state.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
-            loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
-            return
+            return loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
         }
-        val manifest = state.addon?.manifest ?: return
-        loadFeed(manifest, forceRefresh = true)
+        val manifest = state.addon?.manifest ?: return null
+        return loadFeed(manifest, forceRefresh = true)
     }
 
-    private fun loadVirtualSimklFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
+    private fun loadVirtualSimklFeed(forceRefresh: Boolean): kotlinx.coroutines.Job {
+        return viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = false,
@@ -966,8 +981,8 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    private fun loadVirtualTraktFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
+    private fun loadVirtualTraktFeed(forceRefresh: Boolean): kotlinx.coroutines.Job {
+        return viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = false,
@@ -1005,8 +1020,8 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    private fun loadVirtualMdblistFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
+    private fun loadVirtualMdblistFeed(forceRefresh: Boolean): kotlinx.coroutines.Job {
+        return viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = false,
@@ -1043,8 +1058,8 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    private fun loadVirtualAniListFeed(mediaType: AniListMediaType, forceRefresh: Boolean) {
-        viewModelScope.launch {
+    private fun loadVirtualAniListFeed(mediaType: AniListMediaType, forceRefresh: Boolean): kotlinx.coroutines.Job {
+        return viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = true,
@@ -1075,7 +1090,7 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    private fun loadFeed(manifest: AddonManifest, forceRefresh: Boolean) {
+    private fun loadFeed(manifest: AddonManifest, forceRefresh: Boolean): kotlinx.coroutines.Job {
         val isStremio = manifest.isStremioHttp
         val categories = manifest.supportedCategories()
         val isManga = AddonContentCategory.MANGA in categories &&
@@ -1083,7 +1098,7 @@ class AddonBrowserViewModel @Inject constructor(
             AddonContentCategory.MOVIES_TV !in categories
         val useAniList = !isStremio && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)
         val aniListType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
-        viewModelScope.launch {
+        return viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = useAniList,

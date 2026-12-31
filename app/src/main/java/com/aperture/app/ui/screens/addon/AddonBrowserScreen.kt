@@ -1,6 +1,8 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -74,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -99,6 +102,8 @@ import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
+import com.aperture.app.ui.components.PullToRefreshHeader
+import com.aperture.app.ui.components.RefreshMessagePicker
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
@@ -565,7 +570,7 @@ fun AddonBrowserScreen(
                         filterChips = viewModel.filterChipsFor(state),
                         sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
                         onBack = onBack,
-                        onRefresh = viewModel::refreshFeed,
+                        onRefresh = if (isHostedInHome) viewModel::manualRefreshFeed else viewModel::refreshFeed,
                         onSelectFilter = viewModel::selectFilter,
                         onSelectStremioGenre = viewModel::selectStremioGenre,
                         onSelectSort = viewModel::selectSort,
@@ -857,20 +862,49 @@ private fun NativeAddonHomeContent(
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val isTv = LocalIsTv.current
     val pullRefreshState = rememberPullToRefreshState()
+    val useManualHomePull = isHostedInHome && !isTv
+    val refreshMessagePicker = remember { RefreshMessagePicker() }
+    var activeRefreshMessage by remember { mutableStateOf(refreshMessagePicker.current) }
+    var wasManualRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(state.isManualRefreshing) {
+        if (state.isManualRefreshing && !wasManualRefreshing) {
+            activeRefreshMessage = refreshMessagePicker.next()
+        }
+        wasManualRefreshing = state.isManualRefreshing
+    }
+    val pullMaxOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 78.dp.toPx() }
+    val animatedPullFraction by animateFloatAsState(
+        targetValue = if (state.isManualRefreshing) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
+        label = "addon_home_pull_settle",
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridColumns = adaptivePosterColumns(maxWidth)
         val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
         PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefresh,
+            isRefreshing = if (isHostedInHome) state.isManualRefreshing else state.isRefreshing,
+            onRefresh = {
+                if (!isTv) {
+                    onRefresh()
+                }
+            },
             state = pullRefreshState,
             indicator = {
-                ApertureExpressivePullToRefreshIndicator(
-                    state = pullRefreshState,
-                    isRefreshing = state.isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
+                if (useManualHomePull) {
+                    PullToRefreshHeader(
+                        pullFraction = pullRefreshState.distanceFraction,
+                        isRefreshing = state.isManualRefreshing,
+                        message = activeRefreshMessage,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                } else if (!isTv) {
+                    ApertureExpressivePullToRefreshIndicator(
+                        state = pullRefreshState,
+                        isRefreshing = state.isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
             },
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -888,6 +922,23 @@ private fun NativeAddonHomeContent(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (useManualHomePull) {
+                            Modifier.graphicsLayer {
+                                val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
+                                val effectiveFraction = if (state.isManualRefreshing) {
+                                    maxOf(rawPull, animatedPullFraction)
+                                } else if (rawPull > 0f) {
+                                    rawPull
+                                } else {
+                                    animatedPullFraction
+                                }
+                                translationY = effectiveFraction * pullMaxOffsetPx
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .hazeSource(statusBarHazeState),
                 contentPadding = PaddingValues(bottom = if (isHostedInHome) 114.dp else 36.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),

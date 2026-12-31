@@ -1,5 +1,6 @@
 package com.aperture.app.ui.components
 
+import com.aperture.app.ui.screens.addon.AddonBrowserUiState
 import com.aperture.app.ui.screens.home.HomeUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,5 +53,16 @@ class RefreshMessagePickerTest {
         assertTrue(state.isLoading)
         assertFalse(state.isRefreshing)
         assertFalse(state.isManualRefreshing)
+    }
+
+    @Test
+    fun addonBrowserUiStateSeparatesManualRefreshFromLoading() {
+        val defaultState = AddonBrowserUiState()
+        assertFalse(defaultState.isLoadingFeed)
+        assertFalse(defaultState.isRefreshing)
+        assertFalse(defaultState.isManualRefreshing)
+
+        val genericLoadingState = defaultState.copy(isLoadingFeed = true, isRefreshing = true)
+        assertFalse(genericLoadingState.isManualRefreshing)
     }
 }
