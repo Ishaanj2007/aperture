@@ -183,6 +183,7 @@ fun ApertureNavHost(
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var pendingAddonsTarget by remember { mutableStateOf<AddonsSettingsTarget?>(null) }
+    var returnFromAddonsTarget by remember { mutableStateOf<TopDestination?>(null) }
     var isSettingsSubMenuOpen by remember { mutableStateOf(false) }
     var isHomeDetailOpen by remember { mutableStateOf(false) }
     var pendingExternalPayload by remember { mutableStateOf<PlaybackLaunchPayload?>(null) }
@@ -223,7 +224,11 @@ fun ApertureNavHost(
         }
     }
 
-    fun openAddonsSettings(category: com.aperture.app.data.addon.AddonContentCategory? = null) {
+    fun openAddonsSettings(
+        category: com.aperture.app.data.addon.AddonContentCategory? = null,
+        returnTo: TopDestination? = null,
+    ) {
+        returnFromAddonsTarget = returnTo
         pendingAddonsTarget = AddonsSettingsTarget(category = category)
         navigateToTopDestination(TopDestination.SETTINGS)
     }
@@ -452,7 +457,9 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded")
                                         },
                                         onOpenSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
-                                        onOpenAddonsCategory = { category -> openAddonsSettings(category) },
+                                        onOpenAddonsCategory = { category ->
+                                            openAddonsSettings(category = category, returnTo = TopDestination.HOME)
+                                        },
                                         onLaunchPlayer = ::launchVideoPayload,
                                         onLaunchEmbedPlayer = { payload ->
                                             playbackSessionHolder.currentEmbedPayload = payload
@@ -524,6 +531,12 @@ fun ApertureNavHost(
                                         isVisible = isSettingsActive,
                                         addonsSettingsTarget = pendingAddonsTarget,
                                         onAddonsSettingsTargetConsumed = { pendingAddonsTarget = null },
+                                        onReturnFromAddonsShortcut = returnFromAddonsTarget?.let { dest ->
+                                            {
+                                                returnFromAddonsTarget = null
+                                                navigateToTopDestination(dest)
+                                            }
+                                        },
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
                                         onOpenMdblistQuery = { title ->
                                             pendingSearchQuery = title

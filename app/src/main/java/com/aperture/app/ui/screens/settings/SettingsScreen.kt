@@ -159,6 +159,7 @@ fun SettingsScreen(
     isVisible: Boolean = true,
     addonsSettingsTarget: AddonsSettingsTarget? = null,
     onAddonsSettingsTargetConsumed: () -> Unit = {},
+    onReturnFromAddonsShortcut: (() -> Unit)? = null,
     onSubMenuOpenChanged: (Boolean) -> Unit = {},
     onOpenMdblistQuery: (String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -203,6 +204,7 @@ fun SettingsScreen(
     var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var requestedAddonCategory by remember { mutableStateOf<AddonContentCategory?>(null) }
+    var openedAddonsFromShortcut by remember { mutableStateOf(false) }
     var subMenuSessionId by remember { mutableIntStateOf(0) }
     var tabExitResetSignal by remember { mutableIntStateOf(0) }
     val hubListState = rememberLazyListState()
@@ -245,9 +247,12 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(addonsSettingsTarget?.requestId) {
+    LaunchedEffect(addonsSettingsTarget?.requestId, isVisible) {
         val target = addonsSettingsTarget ?: return@LaunchedEffect
+        // Wait until the Settings tab is actually visible so pager traversal does not reset activeMenu back to HUB.
+        if (!isVisible) return@LaunchedEffect
         requestedAddonCategory = target.category
+        openedAddonsFromShortcut = true
         activeMenu = SettingsSubMenu.ADDONS
         subMenuSessionId += 1
         onAddonsSettingsTargetConsumed()
@@ -329,8 +334,9 @@ fun SettingsScreen(
             previousMenu = activeMenu
         }
 
-        LaunchedEffect(isVisible) {
-            if (!isVisible) {
+        LaunchedEffect(isVisible, addonsSettingsTarget?.requestId) {
+            if (!isVisible && addonsSettingsTarget == null) {
+                openedAddonsFromShortcut = false
                 clearTransientSettingsState(resetToHub = true)
             }
         }
@@ -342,7 +348,14 @@ fun SettingsScreen(
         }
 
         BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
-            activeMenu = SettingsSubMenu.HUB
+            if (activeMenu == SettingsSubMenu.ADDONS && openedAddonsFromShortcut && onReturnFromAddonsShortcut != null) {
+                openedAddonsFromShortcut = false
+                requestedAddonCategory = null
+                activeMenu = SettingsSubMenu.HUB
+                onReturnFromAddonsShortcut()
+            } else {
+                activeMenu = SettingsSubMenu.HUB
+            }
         }
 
         data class HubBoxSpec(
@@ -818,8 +831,11 @@ fun SettingsScreen(
                         onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
                         showBackButton = showBackButtonInBody,
                         onNavigateBack = {
+                            val returnCallback = if (openedAddonsFromShortcut) onReturnFromAddonsShortcut else null
+                            openedAddonsFromShortcut = false
                             requestedAddonCategory = null
                             activeMenu = SettingsSubMenu.HUB
+                            returnCallback?.invoke()
                         },
                         onSetShowRepoCreatorBadge = viewModel::setShowRepoCreatorBadge,
                         onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
