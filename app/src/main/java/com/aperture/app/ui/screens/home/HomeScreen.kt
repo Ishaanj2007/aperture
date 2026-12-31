@@ -2,6 +2,7 @@ package com.aperture.app.ui.screens.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
@@ -144,6 +145,7 @@ import com.aperture.app.ui.components.PullToRefreshHeader
 import com.aperture.app.ui.components.RefreshMessagePicker
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.SkeletonStructuredRow
@@ -306,9 +308,14 @@ fun HomeScreen(
         }
     }
 
+    val sheetHazeState = rememberHazeState(
+        blurEnabled = showAddonSwitcher && LocalSubtleBlur.current && HazeDefaults.blurEnabled(),
+    )
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (!isTv) Modifier.hazeSource(sheetHazeState) else Modifier)
             .background(ApertureColors.PureBlack),
     ) {
         when {
@@ -824,6 +831,50 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp, vertical = 92.dp),
         )
     }
+    CatalogSwitcherSheet(
+        visible = showAddonSwitcher,
+        hazeState = if (!isTv) sheetHazeState else null,
+        installedAddons = installedAddons,
+        activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
+        homeCatalogMode = homeCatalogMode,
+        installError = installAddonError,
+        onSelectCatalogMode = { mode ->
+            viewModel.selectHomeCatalogMode(mode)
+            showAddonSwitcher = false
+        },
+        onSelectAddon = { addonId ->
+            viewModel.selectActiveHomeAddon(addonId)
+            showAddonSwitcher = false
+        },
+        onToggleAddon = { addonId, enabled ->
+            viewModel.setAddonEnabled(addonId, enabled)
+        },
+        onToggleProvider = { addonId, providerId, enabled ->
+            viewModel.setProviderEnabled(addonId, providerId, enabled)
+        },
+        onToggleAllProviders = { addonId, enabled ->
+            viewModel.setAllProvidersEnabled(addonId, enabled)
+        },
+        onAddAddonClick = {
+            installAddonError = null
+            showAddonSwitcher = false
+            showQuickAddAddonDialog = true
+        },
+        onUploadAddonFile = launchAddonFilePicker,
+        onOpenSettings = {
+            showAddonSwitcher = false
+            onOpenSettings()
+        },
+        onOpenCategorySettings = { category ->
+            showAddonSwitcher = false
+            onOpenAddonsCategory(category)
+        },
+        onDismiss = {
+            installAddonError = null
+            showAddonSwitcher = false
+        },
+    )
+    }
 
     pendingHideCategory?.let { categoryTitle ->
         val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
@@ -966,49 +1017,7 @@ fun HomeScreen(
         )
     }
 
-    if (showAddonSwitcher) {
-        CatalogSwitcherSheet(
-            installedAddons = installedAddons,
-            activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
-            homeCatalogMode = homeCatalogMode,
-            installError = installAddonError,
-            onSelectCatalogMode = { mode ->
-                viewModel.selectHomeCatalogMode(mode)
-                showAddonSwitcher = false
-            },
-            onSelectAddon = { addonId ->
-                viewModel.selectActiveHomeAddon(addonId)
-                showAddonSwitcher = false
-            },
-            onToggleAddon = { addonId, enabled ->
-                viewModel.setAddonEnabled(addonId, enabled)
-            },
-            onToggleProvider = { addonId, providerId, enabled ->
-                viewModel.setProviderEnabled(addonId, providerId, enabled)
-            },
-            onToggleAllProviders = { addonId, enabled ->
-                viewModel.setAllProvidersEnabled(addonId, enabled)
-            },
-            onAddAddonClick = {
-                installAddonError = null
-                showAddonSwitcher = false
-                showQuickAddAddonDialog = true
-            },
-            onUploadAddonFile = launchAddonFilePicker,
-            onOpenSettings = {
-                showAddonSwitcher = false
-                onOpenSettings()
-            },
-            onOpenCategorySettings = { category ->
-                showAddonSwitcher = false
-                onOpenAddonsCategory(category)
-            },
-            onDismiss = {
-                installAddonError = null
-                showAddonSwitcher = false
-            },
-        )
-    }
+
 
     if (showQuickAddAddonDialog) {
         HomeQuickAddAddonSheet(
