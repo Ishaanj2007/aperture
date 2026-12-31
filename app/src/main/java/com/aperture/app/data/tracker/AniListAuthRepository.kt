@@ -9,11 +9,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.aperture.app.BuildConfig
 import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,9 @@ private val Context.aniListAuthStore: DataStore<Preferences> by preferencesDataS
 
 data class AniListSessionState(
     val clientId: String = "",
+    val hasBuiltInClientId: Boolean = BuildConfig.ANILIST_CLIENT_ID.trim().let {
+        it.isNotBlank() && it.all(Char::isDigit)
+    },
     val isConnected: Boolean = false,
     val isSigningIn: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -62,6 +67,7 @@ class AniListAuthRepository @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var signInJob: Job? = null
 
     private val _sessionState = MutableStateFlow(AniListSessionState())
     val sessionState: StateFlow<AniListSessionState> = _sessionState.asStateFlow()
@@ -89,16 +95,21 @@ class AniListAuthRepository @Inject constructor(
 
     fun saveClientId(rawClientId: String) {
         val trimmed = rawClientId.trim()
+        _sessionState.value = _sessionState.value.copy(clientId = trimmed, errorMessage = null)
         scope.launch {
             context.aniListAuthStore.edit { prefs ->
                 prefs[KEY_CLIENT_ID] = trimmed
             }
-            _sessionState.value = _sessionState.value.copy(clientId = trimmed, errorMessage = null)
         }
     }
 
+    private fun effectiveClientId(): String {
+        val custom = _sessionState.value.clientId.trim()
+        return custom.ifBlank { BuildConfig.ANILIST_CLIENT_ID.trim() }
+    }
+
     fun startBrowserSignIn(activityContext: Context) {
-        val clientId = _sessionState.value.clientId.trim()
+        val clientId = effectiveClientId()
         if (clientId.isBlank() || !clientId.all { it.isDigit() }) {
             _sessionState.value = _sessionState.value.copy(
                 errorMessage = "Enter your numeric AniList Client ID from anilist.co/settings/developer first.",
@@ -130,9 +141,13 @@ class AniListAuthRepository @Inject constructor(
         if (uri == null || uri.scheme != "aperture" || uri.host != REDIRECT_HOST) return
         val fragment = uri.fragment.orEmpty()
         val params = parseFragmentParams(fragment)
-        val token = params["access_token"].orEmpty().trim()
+        val token = (params["access_token"] ?: uri.getQueryParameter("access_token")).orEmpty().trim()
         if (token.isBlank()) {
-            val err = params["error_description"] ?: params["error"] ?: "AniList did not return an access token."
+            val err = params["error_description"]
+                ?: params["error"]
+                ?: uri.getQueryParameter("error_description")
+                ?: uri.getQueryParameter("error")
+                ?: "AniList did not return an access token."
             _sessionState.value = _sessionState.value.copy(
                 isSigningIn = false,
                 errorMessage = err,
@@ -150,7 +165,8 @@ class AniListAuthRepository @Inject constructor(
             )
             return
         }
-        scope.launch {
+        signInJob?.cancel()
+        signInJob = scope.launch {
             _sessionState.value = _sessionState.value.copy(
                 isSigningIn = true,
                 errorMessage = null,
@@ -174,11 +190,12 @@ class AniListAuthRepository @Inject constructor(
                     avatarUrl = info.avatarUrl,
                     animeCount = info.animeCount,
                     mangaCount = info.mangaCount,
-                    statusMessage = "Synced • ${info.animeCount} anime, ${info.mangaCount} manga",
+                    statusMessage = "Connected (profile stats only) • ${info.animeCount} anime, ${info.mangaCount} manga",
                     errorMessage = null,
                 )
                 appLogger.i(TAG, "Connected AniList user '${info.name}' (${info.animeCount} anime, ${info.mangaCount} manga)")
             }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
                 _sessionState.value = _sessionState.value.copy(
                     isSigningIn = false,
                     statusMessage = null,
@@ -211,31 +228,50 @@ class AniListAuthRepository @Inject constructor(
                     statusMessage = "Refreshed • ${info.animeCount} anime, ${info.mangaCount} manga",
                 )
             }.onFailure { err ->
-                _sessionState.value = _sessionState.value.copy(
-                    isRefreshing = false,
-                    errorMessage = err.message ?: "Failed to refresh AniList profile.",
-                )
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                if (err is UnauthorizedException) {
+                    clearStoredSession()
+                    _sessionState.value = AniListSessionState(
+                        clientId = _sessionState.value.clientId,
+                        errorMessage = "AniList session expired. Please sign in again.",
+                    )
+                } else {
+                    _sessionState.value = _sessionState.value.copy(
+                        isRefreshing = false,
+                        errorMessage = err.message ?: "Failed to refresh AniList profile.",
+                    )
+                }
             }
         }
     }
 
     fun cancelPendingSignIn() {
+        signInJob?.cancel()
+        signInJob = null
         _sessionState.value = _sessionState.value.copy(isSigningIn = false, statusMessage = null)
     }
 
+    private suspend fun clearStoredSession() {
+        context.aniListAuthStore.edit { prefs ->
+            prefs.remove(KEY_ACCESS_TOKEN)
+            prefs.remove(KEY_USER_ID)
+            prefs.remove(KEY_USERNAME)
+            prefs.remove(KEY_AVATAR_URL)
+            prefs.remove(KEY_ANIME_COUNT)
+            prefs.remove(KEY_MANGA_COUNT)
+        }
+    }
+
     fun disconnect() {
+        signInJob?.cancel()
+        signInJob = null
         scope.launch {
-            context.aniListAuthStore.edit { prefs ->
-                prefs.remove(KEY_ACCESS_TOKEN)
-                prefs.remove(KEY_USER_ID)
-                prefs.remove(KEY_USERNAME)
-                prefs.remove(KEY_AVATAR_URL)
-                prefs.remove(KEY_ANIME_COUNT)
-                prefs.remove(KEY_MANGA_COUNT)
-            }
+            clearStoredSession()
             _sessionState.value = AniListSessionState(clientId = _sessionState.value.clientId)
         }
     }
+
+    private class UnauthorizedException(message: String) : IllegalStateException(message)
 
     private data class ViewerInfo(
         val id: Int,
@@ -272,6 +308,9 @@ class AniListAuthRepository @Inject constructor(
             okHttpClient.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    if (resp.code == 401) {
+                        throw UnauthorizedException("AniList session expired or token was revoked.")
+                    }
                     throw IllegalStateException("AniList returned HTTP ${resp.code}. Check your token and try again.")
                 }
                 val viewer = json.parseToJsonElement(body).jsonObject["data"]
@@ -298,7 +337,7 @@ class AniListAuthRepository @Inject constructor(
 
     companion object {
         const val REDIRECT_HOST = "anilist"
-        const val REDIRECT_URI = "aperture://anilist/callback"
+        const val REDIRECT_URI = "https://ayush9942.github.io/aperture-auth/anilist/callback.html"
         private const val TAG = "AniListAuth"
 
         private val KEY_CLIENT_ID = stringPreferencesKey("client_id")

@@ -53,7 +53,15 @@ fun AniListDialog(
 ) {
     val isTv = LocalIsTv.current
     var clientIdInput by remember(session.clientId) { mutableStateOf(session.clientId) }
+    var showCustomClientId by remember { mutableStateOf(false) }
     var tokenInput by remember { mutableStateOf("") }
+    val needsClientIdInput = !isTv && (!session.hasBuiltInClientId || showCustomClientId)
+    val trimmedClientId = clientIdInput.trim()
+    val canSignInWithBrowser = if (needsClientIdInput) {
+        trimmedClientId.isNotBlank() && trimmedClientId.all(Char::isDigit)
+    } else {
+        session.hasBuiltInClientId
+    }
 
     IntegrationFullScreenOverlay(
         title = "AniList",
@@ -93,14 +101,14 @@ fun AniListDialog(
                     onClick = onCancelSignIn,
                     modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
                 ) {
-                    Text("Cancel", color = ApertureColors.TextSecondary)
+                    Text("Cancel", color = Color.White.copy(alpha = 0.72f))
                 }
             }
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
             ) {
-                Text("Close", color = ApertureColors.TextSecondary)
+                Text("Close", color = Color.White.copy(alpha = 0.72f))
             }
         },
     ) {
@@ -124,7 +132,7 @@ fun AniListDialog(
             if (!session.statusMessage.isNullOrBlank()) {
                 Text(
                     text = session.statusMessage,
-                    color = ApertureColors.TextSecondary,
+                    color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )
@@ -150,20 +158,56 @@ fun AniListDialog(
                     ApertureLoadingIndicator(size = 20.dp, color = Color.White, strokeWidth = 2.dp)
                     Text(
                         text = session.statusMessage ?: "Waiting for AniList…",
-                        color = ApertureColors.TextSecondary,
+                        color = Color.White.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-            } else {
+            } else if (isTv && !session.hasBuiltInClientId) {
+                Text(
+                    text = "Generate an AniList access token on your phone or computer and paste it below to connect.",
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+            } else if (!session.hasBuiltInClientId || showCustomClientId) {
                 Text(
                     text = "Create a free client at anilist.co/settings/developer with Redirect URL:\n${AniListAuthRepository.REDIRECT_URI}",
-                    color = ApertureColors.TextSecondary,
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                Text(
+                    text = "Sign in with your AniList account in your browser. Aperture will verify and connect automatically.",
+                    color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )
             }
 
-            if (!isTv) {
+            if (session.hasBuiltInClientId || !isTv) {
+                Button(
+                    onClick = {
+                        if (needsClientIdInput) {
+                            onSaveClientId(clientIdInput)
+                        } else if (session.hasBuiltInClientId && session.clientId.isNotBlank()) {
+                            onSaveClientId("")
+                        }
+                        onConnectBrowser()
+                    },
+                    enabled = canSignInWithBrowser && !session.isSigningIn,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .heightIn(min = 50.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(50)),
+                ) {
+                    Text("Sign in with AniList", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (!isTv && needsClientIdInput) {
                 OutlinedTextField(
                     value = clientIdInput,
                     onValueChange = {
@@ -180,24 +224,16 @@ fun AniListDialog(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedLabelColor = Color.White,
-                        unfocusedLabelColor = ApertureColors.TextSecondary,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
-                    onClick = {
-                        onSaveClientId(clientIdInput)
-                        onConnectBrowser()
-                    },
-                    enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    modifier = Modifier
-                        .fillMaxWidth(0.8f)
-                        .heightIn(min = 50.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(50)),
+            } else if (!isTv && session.hasBuiltInClientId) {
+                TextButton(
+                    onClick = { showCustomClientId = true },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
                 ) {
-                    Text("Sign in with AniList", fontWeight = FontWeight.SemiBold)
+                    Text("Use custom Client ID", color = Color.White.copy(alpha = 0.72f))
                 }
             }
 
@@ -213,7 +249,7 @@ fun AniListDialog(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     focusedLabelColor = Color.White,
-                    unfocusedLabelColor = ApertureColors.TextSecondary,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
