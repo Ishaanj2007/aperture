@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
@@ -1226,6 +1227,11 @@ private fun NativeAddonHomeContent(
                                 SkeletonStructuredRow(
                                     title = title,
                                     columns = gridColumns,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(220),
+                                        fadeOutSpec = tween(200),
+                                        placementSpec = null,
+                                    ),
                                 )
                             }
                         }

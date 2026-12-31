@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.details
 
 import androidx.compose.animation.AnimatedVisibility
+import com.aperture.app.ui.components.apertureContentEntrance
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
@@ -428,6 +429,7 @@ fun DetailsScreen(
                             genres = item.genres,
                             onBack = onBack,
                             backTestTag = "details_back_button",
+                            modifier = Modifier.apertureContentEntrance(key = "details_hero_${item.id}"),
                             onShare = { shareTitle(context, item) },
                         )
                     }

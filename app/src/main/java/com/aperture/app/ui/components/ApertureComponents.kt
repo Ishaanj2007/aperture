@@ -1250,11 +1250,15 @@ fun MediaHorizontalRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(items, key = { idx, item -> "${idx}_${item.id}" }) { index, item ->
+                val entranceModifier = Modifier.apertureContentEntrance(
+                    key = "row_${title}_${item.id}",
+                    index = index,
+                )
                 val card = @Composable { cardModifier: Modifier ->
                     AperturePosterCard(
                         item = item,
                         onClick = { onItemClick(item) },
-                        modifier = cardModifier,
+                        modifier = cardModifier.then(entranceModifier),
                         onRemove = onRemoveItem?.let { handler -> { handler(item) } },
                     )
                 }
@@ -1325,7 +1329,12 @@ fun LazyListScope.adaptiveMediaSection(
                     item = displayItem,
                     onClick = { onItemClick(originalItem) },
                     onRemove = onRemoveItem?.let { handler -> { handler(originalItem) } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .apertureContentEntrance(
+                            key = "tv_${keyPrefix}_${originalItem.id}",
+                            index = itemIndex,
+                        ),
                 )
             }
             repeat((safeColumns - rowItems.size).coerceAtLeast(0)) {

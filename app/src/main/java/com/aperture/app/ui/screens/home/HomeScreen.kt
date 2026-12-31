@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -708,6 +709,11 @@ fun HomeScreen(
                                     SkeletonStructuredRow(
                                         title = structureTitle,
                                         columns = gridColumns,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(220),
+                                            fadeOutSpec = tween(200),
+                                            placementSpec = null,
+                                        ),
                                     )
                                 }
                             } else if (feed == null && uiState.error != null) {

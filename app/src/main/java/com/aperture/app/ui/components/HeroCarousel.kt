@@ -109,7 +109,13 @@ fun HeroCarousel(
         var hasFocus by remember { mutableStateOf(false) }
         AutoAdvance(pagerState, enabled = !isTv && titles.size > 1 && !hasFocus)
 
-        BoxWithConstraints(modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }.testTag("home_hero")) {
+        BoxWithConstraints(
+            modifier
+                .fillMaxWidth()
+                .apertureContentEntrance(key = "hero_${titles.firstOrNull()?.id.orEmpty()}")
+                .onFocusChanged { hasFocus = it.hasFocus }
+                .testTag("home_hero"),
+        ) {
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             when {
                 isTv -> {

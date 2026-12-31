@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import com.aperture.app.ui.components.apertureContentEntrance
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
@@ -499,6 +500,7 @@ fun AddonDetailView(
                 posterUrl = poster,
                 backdropUrl = backdrop,
                 rating = ratingLabel,
+                modifier = Modifier.apertureContentEntrance(key = "addon_detail_hero_${item.id}"),
                 facts = listOf(
                     yearOrSeason,
                     formatLabel,
