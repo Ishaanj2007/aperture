@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -88,6 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,8 +101,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -134,6 +139,8 @@ import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.HomeRefreshingBanner
+import com.aperture.app.ui.components.PullToRefreshHeader
+import com.aperture.app.ui.components.RefreshMessagePicker
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
@@ -435,19 +442,41 @@ fun HomeScreen(
             else -> {
                 val feed = uiState.feed
                 val pullRefreshState = rememberPullToRefreshState()
+                val refreshMessagePicker = remember { RefreshMessagePicker() }
+                var activeRefreshMessage by remember { mutableStateOf(refreshMessagePicker.current) }
+                var wasManualRefreshing by remember { mutableStateOf(false) }
+                LaunchedEffect(uiState.isManualRefreshing) {
+                    if (uiState.isManualRefreshing && !wasManualRefreshing) {
+                        activeRefreshMessage = refreshMessagePicker.next()
+                    }
+                    wasManualRefreshing = uiState.isManualRefreshing
+                }
+                val pullMaxOffsetPx = with(LocalDensity.current) { 78.dp.toPx() }
+                val animatedPullFraction by animateFloatAsState(
+                    targetValue = if (uiState.isManualRefreshing) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
+                    label = "home_pull_settle",
+                )
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
                     val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
                     PullToRefreshBox(
-                        isRefreshing = uiState.isRefreshing,
-                        onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
+                        isRefreshing = uiState.isManualRefreshing,
+                        onRefresh = {
+                            if (!isTv) {
+                                viewModel.manualRefreshTab(tabId)
+                            }
+                        },
                         state = pullRefreshState,
                         indicator = {
-                            ApertureExpressivePullToRefreshIndicator(
-                                state = pullRefreshState,
-                                isRefreshing = uiState.isRefreshing,
-                                modifier = Modifier.align(Alignment.TopCenter),
-                            )
+                            if (!isTv) {
+                                PullToRefreshHeader(
+                                    pullFraction = pullRefreshState.distanceFraction,
+                                    isRefreshing = uiState.isManualRefreshing,
+                                    message = activeRefreshMessage,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) {
@@ -461,6 +490,23 @@ fun HomeScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .then(
+                                    if (!isTv) {
+                                        Modifier.graphicsLayer {
+                                            val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
+                                            val effectiveFraction = if (uiState.isManualRefreshing) {
+                                                maxOf(rawPull, animatedPullFraction)
+                                            } else if (rawPull > 0f) {
+                                                rawPull
+                                            } else {
+                                                animatedPullFraction
+                                            }
+                                            translationY = effectiveFraction * pullMaxOffsetPx
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .hazeSource(statusBarHazeState),
                             contentPadding = PaddingValues(bottom = 114.dp),
                             verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
@@ -500,14 +546,6 @@ fun HomeScreen(
                                 )
                                 uiState.isLoading || uiState.isRefreshing -> HeroSkeleton(topBar)
                                 else -> topBar()
-                            }
-                        }
-
-                        if (uiState.isLoading || uiState.isRefreshing) {
-                            item(key = "home_refresh_banner") {
-                                HomeRefreshingBanner(
-                                    onRefreshClick = { viewModel.loadTab(tabId, forceRefresh = true) },
-                                )
                             }
                         }
 

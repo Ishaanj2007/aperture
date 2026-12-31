@@ -34,7 +34,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import kotlin.random.Random
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1570,45 +1572,150 @@ fun ErrorStateView(
     }
 }
 
-internal data class RefreshMessage(
+data class RefreshMessage(
     val title: String,
     val subtitle: String,
 )
 
 internal val HomeRefreshMessages: List<RefreshMessage> = listOf(
     RefreshMessage(
-        title = "Warming up the shelf…",
+        title = "A little refresh for you…",
         subtitle = "Checking for anything new",
     ),
     RefreshMessage(
-        title = "Finding something good for tonight…",
+        title = "Finding something fresh…",
         subtitle = "Refreshing your catalog rows",
     ),
     RefreshMessage(
-        title = "Grabbing the latest picks…",
+        title = "Updating your watchlist universe…",
         subtitle = "Just a moment while things settle",
     ),
     RefreshMessage(
-        title = "Dusting off the projector…",
+        title = "Getting things ready…",
         subtitle = "Pulling in fresh releases",
     ),
     RefreshMessage(
-        title = "Rounding up what’s new…",
+        title = "Refreshing your discoveries…",
         subtitle = "Syncing live catalog rows",
     ),
     RefreshMessage(
-        title = "Cueing up the lineup…",
-        subtitle = "Making sure everything’s fresh",
+        title = "Just making things feel fresh…",
+        subtitle = "Making sure everything’s current",
     ),
 )
+
+/** Picks a random refresh message without repeating the previous one consecutively. */
+internal class RefreshMessagePicker(
+    private val messages: List<RefreshMessage> = HomeRefreshMessages,
+    private val nextIndex: (Int) -> Int = { Random.nextInt(it) },
+) {
+    private var lastIndex: Int = -1
+
+    var current: RefreshMessage = messages.first()
+        private set
+
+    fun next(): RefreshMessage {
+        if (messages.isEmpty()) return current
+        if (messages.size == 1) {
+            lastIndex = 0
+            current = messages[0]
+            return current
+        }
+        var picked = nextIndex(messages.size).coerceIn(0, messages.lastIndex)
+        if (picked == lastIndex) {
+            picked = (picked + 1) % messages.size
+        }
+        lastIndex = picked
+        current = messages[picked]
+        return current
+    }
+}
+
+/**
+ * Upper pull-to-refresh indicator with a small animated spinner, thin horizontal line,
+ * and a short personal message shown only during manual pull-to-refresh gestures.
+ */
+@Composable
+internal fun PullToRefreshHeader(
+    pullFraction: Float,
+    isRefreshing: Boolean,
+    message: RefreshMessage,
+    modifier: Modifier = Modifier,
+) {
+    val visibleFraction = if (isRefreshing) 1f else pullFraction.coerceIn(0f, 1.25f)
+    if (!isRefreshing && visibleFraction <= 0.03f) return
+
+    val alpha = visibleFraction.coerceIn(0f, 1f)
+    val slideY = ((-18f) * (1f - alpha)).dp
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp)
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = slideY.toPx()
+            }
+            .testTag("home_pull_refresh_header"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ApertureLoadingIndicator(
+                size = 16.dp,
+                color = ApertureColors.AccentWhite,
+                strokeWidth = 2.dp,
+            )
+            Text(
+                text = message.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = ApertureColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(120.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(ApertureColors.TextTertiary.copy(alpha = 0.25f)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (isRefreshing) {
+                ApertureWavyProgressBar(
+                    progress = null,
+                    height = 4.dp,
+                    strokeWidth = 1.8.dp,
+                    waveAmplitude = 0.9.dp,
+                    wavelength = 16.dp,
+                    color = ApertureColors.AccentWhite,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(visibleFraction.coerceIn(0f, 1f))
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(ApertureColors.AccentWhite.copy(alpha = 0.85f)),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun HomeRefreshingBanner(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
+    message: RefreshMessage = remember { HomeRefreshMessages.random() },
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val message = remember { HomeRefreshMessages.random() }
     GlassPanel(
         shape = RoundedCornerShape(if (isExpressive) 22.dp else 16.dp),
         modifier = modifier
