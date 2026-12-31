@@ -486,7 +486,7 @@ private fun HeroButtons(
         val share = if (fill) Modifier.weight(1f) else Modifier
         val isIosLight = !isTv && LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.IOS && ApertureColors.IsLight
         if (!isIosLight) {
-            PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
+            PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true, compact = true)
         }
         if (isTv) {
             val isExpressive = LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.EXPRESSIVE
@@ -500,14 +500,14 @@ private fun HeroButtons(
                     contentColor = tonalFg,
                 ),
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .apertureFocusRing(shape = CircleShape)
                     .testTag("hero_watchlist_icon_button"),
             ) {
                 Icon(
                     imageVector = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
                     contentDescription = if (saved) "Saved in My List" else "Add to My List",
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             if (onOpen != null) {
@@ -519,14 +519,14 @@ private fun HeroButtons(
                         contentColor = tonalFg,
                     ),
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .apertureFocusRing(shape = CircleShape)
                         .testTag("hero_details_icon_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Info,
                         contentDescription = "Details",
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -536,20 +536,22 @@ private fun HeroButtons(
                     onClick = { onPlay(item) },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111216)),
-                    modifier = share.height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = share.height(42.dp),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(playLabel, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
                 }
                 Button(
                     onClick = { actions.toggleWatchlist(item, catalogId) },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
-                    modifier = share.height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = share.height(42.dp),
                 ) {
-                    Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(if (saved) "Saved" else "My List", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
                 if (onOpen != null) {
@@ -557,7 +559,8 @@ private fun HeroButtons(
                         onClick = { onOpen(item) },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
-                        modifier = Modifier.height(48.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.height(42.dp),
                     ) {
                         Text("Details", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
@@ -568,8 +571,9 @@ private fun HeroButtons(
                     icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
                     onClick = { actions.toggleWatchlist(item, catalogId) },
                     modifier = share,
+                    compact = true,
                 )
-                if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+                if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) }, compact = true)
             }
         }
     }

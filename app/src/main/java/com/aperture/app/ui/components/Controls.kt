@@ -172,6 +172,7 @@ fun PillButton(
     modifier: Modifier = Modifier,
     prominent: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
 ) {
     val useGlass = LocalUseGlassUi.current
     val uiStyle = LocalUiStyle.current
@@ -237,15 +238,15 @@ fun PillButton(
                 else -> Color.White
             },
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = if (compact) 16.dp else 20.dp),
         modifier = modifier
-            .height(48.dp)
+            .height(if (compact) 42.dp else 48.dp)
             .aperturePressScale(interaction)
             .apertureFocusRing(shape = buttonShape),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 18.dp else 21.dp))
+            Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
         }
         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
