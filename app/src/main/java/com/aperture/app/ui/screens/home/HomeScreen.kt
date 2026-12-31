@@ -91,6 +91,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -186,6 +187,7 @@ fun HomeScreen(
     onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
     onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
     onDetailOpenChanged: (Boolean) -> Unit = {},
+    onModalSheetOpenChanged: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val handleMediaClick: (MediaItem) -> Unit = { item ->
@@ -311,6 +313,12 @@ fun HomeScreen(
     val sheetHazeState = rememberHazeState(
         blurEnabled = showAddonSwitcher && LocalSubtleBlur.current && HazeDefaults.blurEnabled(),
     )
+    LaunchedEffect(showAddonSwitcher, showQuickAddAddonDialog) {
+        onModalSheetOpenChanged(showAddonSwitcher || showQuickAddAddonDialog)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalSheetOpenChanged(false) }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier

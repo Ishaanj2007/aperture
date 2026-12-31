@@ -186,6 +186,7 @@ fun ApertureNavHost(
     var returnFromAddonsTarget by remember { mutableStateOf<TopDestination?>(null) }
     var isSettingsSubMenuOpen by remember { mutableStateOf(false) }
     var isHomeDetailOpen by remember { mutableStateOf(false) }
+    var isModalSheetOpen by remember { mutableStateOf(false) }
     var pendingExternalPayload by remember { mutableStateOf<PlaybackLaunchPayload?>(null) }
 
     val context = LocalContext.current
@@ -482,6 +483,7 @@ fun ApertureNavHost(
                                             }
                                         },
                                         onDetailOpenChanged = { open -> isHomeDetailOpen = open },
+                                        onModalSheetOpenChanged = { open -> isModalSheetOpen = open },
                                     )
                                 }
 
@@ -710,6 +712,9 @@ fun ApertureNavHost(
                 val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
                 LaunchedEffect(currentRoute, pagerState.currentPage, isSettingsSubMenuOpen, isHomeDetailOpen) {
+                    if (currentRoute != ROUTE_MAIN_TABS || pagerState.currentPage != TopDestination.HOME.ordinal) {
+                        isModalSheetOpen = false
+                    }
                     dockController.show()
                 }
 
@@ -717,13 +722,24 @@ fun ApertureNavHost(
                     containerColor = ApertureColors.PureBlack,
                     bottomBar = {
                         if (showBottomBar) {
+                            val showNavArea = !isImeVisible && !isModalSheetOpen
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = Alignment.BottomCenter,
                             ) {
-                                PersistentBottomNavBlur(hazeState = hazeState)
                                 AnimatedVisibility(
-                                    visible = dockController.isVisible && !isImeVisible,
+                                    visible = showNavArea,
+                                    enter = fadeIn(
+                                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                    ),
+                                    exit = fadeOut(
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                    ),
+                                ) {
+                                    PersistentBottomNavBlur(hazeState = hazeState)
+                                }
+                                AnimatedVisibility(
+                                    visible = dockController.isVisible && showNavArea,
                                     enter = slideInVertically(
                                         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
                                         initialOffsetY = { fullHeight -> fullHeight },
@@ -731,10 +747,10 @@ fun ApertureNavHost(
                                         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                                     ),
                                     exit = slideOutVertically(
-                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         targetOffsetY = { fullHeight -> fullHeight },
                                     ) + fadeOut(
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
                                     ),
                                 ) {
                                     ApertureGlassNavigationBar(
