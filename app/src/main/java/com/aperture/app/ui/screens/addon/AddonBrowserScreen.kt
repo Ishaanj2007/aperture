@@ -64,6 +64,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,7 @@ import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
+import com.aperture.app.ui.components.LocalPullToRefreshOffsetPx
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
@@ -878,6 +880,23 @@ private fun NativeAddonHomeContent(
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
         label = "addon_home_pull_settle",
     )
+    val pullOffsetPxState = remember(useManualHomePull, pullMaxOffsetPx) {
+        derivedStateOf {
+            if (!useManualHomePull) {
+                0f
+            } else {
+                val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
+                val effectiveFraction = if (state.isManualRefreshing) {
+                    maxOf(rawPull, animatedPullFraction)
+                } else if (rawPull > 0f) {
+                    rawPull
+                } else {
+                    animatedPullFraction
+                }
+                effectiveFraction * pullMaxOffsetPx
+            }
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridColumns = adaptivePosterColumns(maxWidth)
@@ -918,6 +937,7 @@ private fun NativeAddonHomeContent(
             val searchRows = remember(state.searchResults, gridColumns) {
                 state.searchResults.chunked(gridColumns)
             }
+            CompositionLocalProvider(LocalPullToRefreshOffsetPx provides pullOffsetPxState) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -925,15 +945,7 @@ private fun NativeAddonHomeContent(
                     .then(
                         if (useManualHomePull) {
                             Modifier.graphicsLayer {
-                                val rawPull = pullRefreshState.distanceFraction.coerceIn(0f, 1.25f)
-                                val effectiveFraction = if (state.isManualRefreshing) {
-                                    maxOf(rawPull, animatedPullFraction)
-                                } else if (rawPull > 0f) {
-                                    rawPull
-                                } else {
-                                    animatedPullFraction
-                                }
-                                translationY = effectiveFraction * pullMaxOffsetPx
+                                translationY = pullOffsetPxState.value
                             }
                         } else {
                             Modifier
@@ -1329,6 +1341,7 @@ private fun NativeAddonHomeContent(
                 }
             }
         }
+            }
                         StatusBarScrim(listState, hazeState = statusBarHazeState)
     }
 }

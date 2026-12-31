@@ -43,8 +43,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +83,9 @@ private const val AUTO_ADVANCE_MS = 7000L
 
 // Enough laps that nobody reaches an end; starting in the middle lets both directions wrap.
 private const val LOOP_LAPS = 1000
+
+/** Current vertical pull-to-refresh translation (px) applied to the foreground LazyColumn. */
+internal val LocalPullToRefreshOffsetPx = compositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
 
 /**
  * Featured titles at the top of Home. Phones get peeking poster cards on a backdrop tinted by the
@@ -173,12 +181,24 @@ private fun PosterHero(
     )
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
+    val pullOffsetPx = LocalPullToRefreshOffsetPx.current
     val shape = RoundedCornerShape(32.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)))) },
+            .drawBehind {
+                val offsetY = pullOffsetPx.value.coerceAtLeast(0f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)),
+                        startY = -offsetY,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, -offsetY),
+                    size = Size(size.width, size.height + offsetY),
+                )
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -275,12 +295,24 @@ private fun TabletCardHero(
     )
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
+    val pullOffsetPx = LocalPullToRefreshOffsetPx.current
     val shape = RoundedCornerShape(32.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f)))) },
+            .drawBehind {
+                val offsetY = pullOffsetPx.value.coerceAtLeast(0f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f)),
+                        startY = -offsetY,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, -offsetY),
+                    size = Size(size.width, size.height + offsetY),
+                )
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
