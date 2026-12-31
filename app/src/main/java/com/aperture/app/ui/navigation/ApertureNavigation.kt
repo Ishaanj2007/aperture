@@ -978,6 +978,7 @@ private fun ApertureGlassNavigationBar(
             )
         }
     }
+    val fallbackBg = if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12)
     val fallbackBorder = remember(glassBorderColor, glassBorderSubtleColor) {
         Brush.verticalGradient(
             colors = listOf(glassBorderColor, glassBorderSubtleColor),
@@ -1018,7 +1019,7 @@ private fun ApertureGlassNavigationBar(
                     .weight(1f)
                     .height(barHeight)
                     .clip(CircleShape)
-                    .background(Color(0xEB0E0E12), CircleShape)
+                    .background(fallbackBg, CircleShape)
                     .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
             }
 
@@ -1068,7 +1069,7 @@ private fun ApertureGlassNavigationBar(
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
                     .then(
-                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, dockHazeStyle) else Modifier.background(Color(0xEB0E0E12)),
+                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, dockHazeStyle) else Modifier.background(fallbackBg),
                     )
                     .then(
                         if (useGlassUi || isIos) {
