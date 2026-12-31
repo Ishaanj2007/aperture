@@ -131,6 +131,7 @@ internal fun CatalogSwitcherSheet(
     onAddAddonClick: () -> Unit,
     onUploadAddonFile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCategorySettings: (AddonContentCategory) -> Unit = { onOpenSettings() },
     onDismiss: () -> Unit,
 ) {
     val activeCategory = remember(homeCatalogMode, activeHomeAddonId, installedAddons) {
@@ -220,7 +221,7 @@ internal fun CatalogSwitcherSheet(
                     )
                 }
                 IconButton(
-                    onClick = onOpenSettings,
+                    onClick = { onOpenCategorySettings(selectedCategory) },
                     modifier = Modifier
                         .size(48.dp)
                         .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
@@ -228,7 +229,7 @@ internal fun CatalogSwitcherSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Manage extensions",
+                        contentDescription = "Manage ${selectedCategory.shortLabel} addons",
                         tint = ApertureColors.TextPrimary,
                         modifier = Modifier.size(22.dp),
                     )

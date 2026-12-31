@@ -182,6 +182,7 @@ fun ApertureNavHost(
     val focusManager = LocalFocusManager.current
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+    var pendingAddonsTarget by remember { mutableStateOf<AddonsSettingsTarget?>(null) }
     var isSettingsSubMenuOpen by remember { mutableStateOf(false) }
     var isHomeDetailOpen by remember { mutableStateOf(false) }
     var pendingExternalPayload by remember { mutableStateOf<PlaybackLaunchPayload?>(null) }
@@ -220,6 +221,11 @@ fun ApertureNavHost(
                 },
             )
         }
+    }
+
+    fun openAddonsSettings(category: com.aperture.app.data.addon.AddonContentCategory? = null) {
+        pendingAddonsTarget = AddonsSettingsTarget(category = category)
+        navigateToTopDestination(TopDestination.SETTINGS)
     }
 
     LaunchedEffect(requestedTab) {
@@ -446,6 +452,7 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded")
                                         },
                                         onOpenSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
+                                        onOpenAddonsCategory = { category -> openAddonsSettings(category) },
                                         onLaunchPlayer = ::launchVideoPayload,
                                         onLaunchEmbedPlayer = { payload ->
                                             playbackSessionHolder.currentEmbedPayload = payload
@@ -515,6 +522,8 @@ fun ApertureNavHost(
                                     }
                                     SettingsScreen(
                                         isVisible = isSettingsActive,
+                                        addonsSettingsTarget = pendingAddonsTarget,
+                                        onAddonsSettingsTargetConsumed = { pendingAddonsTarget = null },
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
                                         onOpenMdblistQuery = { title ->
                                             pendingSearchQuery = title
@@ -653,7 +662,7 @@ fun ApertureNavHost(
                             },
                             exitOnDetailBack = openItem,
                             onBack = { navController.popBackStack() },
-                            onOpenAddonsSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
+                            onOpenAddonsSettings = { openAddonsSettings(null) },
                             onLaunchPlayer = ::launchVideoPayload,
                             onLaunchEmbedPlayer = { payload ->
                                 playbackSessionHolder.currentEmbedPayload = payload

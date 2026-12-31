@@ -170,6 +170,7 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit = {},
     onAddonClick: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenAddonsCategory: (com.aperture.app.data.addon.AddonContentCategory) -> Unit = { onOpenSettings() },
     onLaunchPlayer: (PlaybackLaunchPayload) -> Unit = {},
     onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit = {},
     onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
@@ -947,6 +948,10 @@ fun HomeScreen(
             onOpenSettings = {
                 showAddonSwitcher = false
                 onOpenSettings()
+            },
+            onOpenCategorySettings = { category ->
+                showAddonSwitcher = false
+                onOpenAddonsCategory(category)
             },
             onDismiss = {
                 installAddonError = null

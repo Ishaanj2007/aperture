@@ -123,6 +123,8 @@ import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.data.addon.AddonContentCategory
+import com.aperture.app.ui.navigation.AddonsSettingsTarget
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
@@ -155,6 +157,8 @@ private enum class SettingsSubMenu(
 @Composable
 fun SettingsScreen(
     isVisible: Boolean = true,
+    addonsSettingsTarget: AddonsSettingsTarget? = null,
+    onAddonsSettingsTargetConsumed: () -> Unit = {},
     onSubMenuOpenChanged: (Boolean) -> Unit = {},
     onOpenMdblistQuery: (String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -198,6 +202,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
+    var requestedAddonCategory by remember { mutableStateOf<AddonContentCategory?>(null) }
     var subMenuSessionId by remember { mutableIntStateOf(0) }
     var tabExitResetSignal by remember { mutableIntStateOf(0) }
     val hubListState = rememberLazyListState()
@@ -238,6 +243,14 @@ fun SettingsScreen(
                     .onFailure { statusBanner = it.message ?: "Could not read this file" }
             }
         }
+    }
+
+    LaunchedEffect(addonsSettingsTarget?.requestId) {
+        val target = addonsSettingsTarget ?: return@LaunchedEffect
+        requestedAddonCategory = target.category
+        activeMenu = SettingsSubMenu.ADDONS
+        subMenuSessionId += 1
+        onAddonsSettingsTargetConsumed()
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -800,8 +813,14 @@ fun SettingsScreen(
                         updatingAddonIds = updatingAddonIds,
                         isBulkUpdatingAddons = isBulkUpdatingAddons,
                         showRepoCreatorBadge = prefs.showRepoCreatorBadge,
+                        initialCategory = requestedAddonCategory,
+                        hiddenCategoriesCount = hiddenCategories.size,
+                        onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
                         showBackButton = showBackButtonInBody,
-                        onNavigateBack = { activeMenu = SettingsSubMenu.HUB },
+                        onNavigateBack = {
+                            requestedAddonCategory = null
+                            activeMenu = SettingsSubMenu.HUB
+                        },
                         onSetShowRepoCreatorBadge = viewModel::setShowRepoCreatorBadge,
                         onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
                         onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },

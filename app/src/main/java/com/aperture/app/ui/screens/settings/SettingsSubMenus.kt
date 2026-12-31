@@ -1672,15 +1672,6 @@ internal fun StorageSubMenu(
                 onClick = onOpenClearSearches,
                 modifier = Modifier.testTag("settings_clear_searches"),
             )
-            SettingsDivider()
-            SettingsValueRow(
-                icon = Icons.Rounded.VisibilityOff,
-                title = "Hidden categories",
-                subtitle = "Bring back rows you removed from Home",
-                value = if (hiddenCount == 0) "None" else "$hiddenCount hidden",
-                onClick = onOpenHiddenCategories,
-                modifier = Modifier.testTag("settings_hidden_categories"),
-            )
         }
 
         SettingsSection(title = "Backup") {
