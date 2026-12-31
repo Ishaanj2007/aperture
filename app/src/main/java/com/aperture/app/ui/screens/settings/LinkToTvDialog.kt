@@ -169,6 +169,23 @@ fun LinkToTvDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    IconButton(
+                        onClick = {
+                            if (showManualAddress) {
+                                showManualAddress = false
+                            } else {
+                                onDismiss()
+                            }
+                        },
+                        enabled = !uiState.isSending,
+                        modifier = Modifier.apertureFocusRing(CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ApertureColors.TextSecondary,
+                        )
+                    }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -198,23 +215,6 @@ fun LinkToTvDialog(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = ApertureColors.TextTertiary,
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            if (showManualAddress) {
-                                showManualAddress = false
-                            } else {
-                                onDismiss()
-                            }
-                        },
-                        enabled = !uiState.isSending,
-                        modifier = Modifier.apertureFocusRing(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = ApertureColors.TextSecondary,
                         )
                     }
                 }
