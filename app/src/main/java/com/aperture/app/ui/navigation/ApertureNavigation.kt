@@ -704,27 +704,33 @@ fun ApertureNavHost(
                     containerColor = ApertureColors.PureBlack,
                     bottomBar = {
                         if (showBottomBar) {
-                            AnimatedVisibility(
-                                visible = dockController.isVisible && !isImeVisible,
-                                enter = slideInVertically(
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                                    initialOffsetY = { fullHeight -> fullHeight },
-                                ) + fadeIn(
-                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                ),
-                                exit = slideOutVertically(
-                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                                    targetOffsetY = { fullHeight -> fullHeight },
-                                ) + fadeOut(
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                ),
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.BottomCenter,
                             ) {
-                                ApertureGlassNavigationBar(
-                                    hazeState = hazeState,
-                                    pagerState = pagerState,
-                                    accountSession = accountSession,
-                                    onSelect = ::navigateToTopDestination,
-                                )
+                                PersistentBottomNavBlur(hazeState = hazeState)
+                                AnimatedVisibility(
+                                    visible = dockController.isVisible && !isImeVisible,
+                                    enter = slideInVertically(
+                                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                        initialOffsetY = { fullHeight -> fullHeight },
+                                    ) + fadeIn(
+                                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                    ),
+                                    exit = slideOutVertically(
+                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                        targetOffsetY = { fullHeight -> fullHeight },
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                    ),
+                                ) {
+                                    ApertureGlassNavigationBar(
+                                        hazeState = hazeState,
+                                        pagerState = pagerState,
+                                        accountSession = accountSession,
+                                        onSelect = ::navigateToTopDestination,
+                                    )
+                                }
                             }
                         }
                     },
@@ -789,6 +795,75 @@ private val DockHaze = HazeStyle(
     fallbackTint = HazeTint(Color(0xD80A0B0E)),
 )
 
+/** Subtle persistent frosted backdrop strip kept visible even while the dock hides on scroll. */
+@Composable
+private fun PersistentBottomNavBlur(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+) {
+    val useGlassUi = LocalUseGlassUi.current
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val isLightPalette = ApertureColors.IsLight
+    val pureBlackColor = ApertureColors.PureBlack
+    val useBackdropBlur = LocalSubtleBlur.current && (useGlassUi || isIos)
+
+    val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
+        HazeStyle(
+            backgroundColor = pureBlackColor,
+            tints = listOf(HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.16f else 0.14f))),
+            blurRadius = 10.dp,
+            noiseFactor = 0f,
+            fallbackTint = HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.62f else 0.58f)),
+        )
+    }
+    val scrimBrush = remember(useGlassUi, useBackdropBlur, pureBlackColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                pureBlackColor.copy(
+                    alpha = when {
+                        useBackdropBlur -> 0.08f
+                        useGlassUi -> 0.18f
+                        else -> 0.66f
+                    },
+                ),
+                pureBlackColor.copy(
+                    alpha = when {
+                        useBackdropBlur -> 0.24f
+                        useGlassUi -> 0.42f
+                        else -> 0.84f
+                    },
+                ),
+            ),
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (useBackdropBlur) {
+                    Modifier.hazeEffect(state = hazeState, style = backdropHazeStyle) {
+                        blurEnabled = true
+                        progressive = HazeProgressive.verticalGradient(
+                            easing = EaseOut,
+                            startY = 0f,
+                            startIntensity = 0f,
+                            endY = Float.POSITIVE_INFINITY,
+                            endIntensity = 1f,
+                            preferPerformance = true,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .background(scrimBrush)
+            .navigationBarsPadding()
+            .height(68.dp),
+    )
+}
+
 @Composable
 private fun ApertureGlassNavigationBar(
     hazeState: HazeState,
@@ -819,48 +894,22 @@ private fun ApertureGlassNavigationBar(
     }
 
     val isLightPalette = ApertureColors.IsLight
-    val subtleBlurEnabled = LocalSubtleBlur.current
-    val useBackdropBlur = subtleBlurEnabled && (useGlassUi || isIos)
-    // Theme-aware frosted glass for the dock pill/search circle and progressive scrim behind them.
+    // Theme-aware frosted glass for the dock pill and search circle.
     val dockHazeStyle = remember(pureBlackColor, isLightPalette) {
         if (isLightPalette) {
             HazeStyle(
                 backgroundColor = Color(0xFFF6F7FB),
-                tints = listOf(HazeTint(Color(0x52F6F7FB))),
-                blurRadius = 30.dp,
+                tints = listOf(HazeTint(Color(0x42F6F7FB))),
+                blurRadius = 18.dp,
                 noiseFactor = 0f,
-                fallbackTint = HazeTint(Color(0xDCF6F7FB)),
+                fallbackTint = HazeTint(Color(0xCCF6F7FB)),
             )
         } else {
-            DockHaze
+            DockHaze.copy(
+                tints = listOf(HazeTint(Color(0x3D0A0B0E))),
+                blurRadius = 18.dp,
+            )
         }
-    }
-    val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
-        HazeStyle(
-            backgroundColor = pureBlackColor,
-            tints = listOf(HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.34f else 0.26f))),
-            blurRadius = 22.dp,
-            noiseFactor = 0f,
-            fallbackTint = HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.78f else 0.74f)),
-        )
-    }
-    // Cache all static glass brushes so page swipes allocate zero gradients
-    val scrimBrush = remember(useGlassUi, useBackdropBlur, pureBlackColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                pureBlackColor.copy(alpha = when {
-                    useBackdropBlur -> 0.14f
-                    useGlassUi -> 0.22f
-                    else -> 0.72f
-                }),
-                pureBlackColor.copy(alpha = when {
-                    useBackdropBlur -> 0.42f
-                    useGlassUi -> 0.56f
-                    else -> 0.90f
-                }),
-            ),
-        )
     }
     val dockGlassFill = remember(glassHighlight, isIos, isLightPalette) {
         if (isIos && isLightPalette) {
@@ -925,24 +974,6 @@ private fun ApertureGlassNavigationBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (useBackdropBlur) {
-                    Modifier.hazeEffect(state = hazeState, style = backdropHazeStyle) {
-                        blurEnabled = true
-                        progressive = HazeProgressive.verticalGradient(
-                            easing = EaseOut,
-                            startY = 0f,
-                            startIntensity = 0f,
-                            endY = Float.POSITIVE_INFINITY,
-                            endIntensity = 1f,
-                            preferPerformance = true,
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .background(scrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
