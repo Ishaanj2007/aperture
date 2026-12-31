@@ -419,6 +419,10 @@ val LocalExpressiveColorTheme = compositionLocalOf { ExpressiveColorTheme.DYNAMI
 
 val LocalSubtleBlur = compositionLocalOf { true }
 
+val LocalNavBlur = compositionLocalOf { true }
+
+val LocalStatusBarBlur = compositionLocalOf { true }
+
 fun adaptivePosterColumns(availableWidth: Dp): Int =
     ((availableWidth - 22.dp) / 122.dp).toInt().coerceIn(3, 9)
 

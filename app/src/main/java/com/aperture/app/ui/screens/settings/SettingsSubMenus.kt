@@ -166,6 +166,8 @@ internal fun AppearanceSubMenu(
     onSelectExpressiveColor: (ExpressiveColorTheme) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
     onSetSubtleBlur: (Boolean) -> Unit,
+    onSetNavBlur: (Boolean) -> Unit = {},
+    onSetStatusBarBlur: (Boolean) -> Unit = {},
 ) {
     val selectedStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
     val selectedColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
@@ -340,6 +342,24 @@ internal fun AppearanceSubMenu(
                     checked = prefs.subtleBlurEnabled,
                     onCheckedChange = onSetSubtleBlur,
                     modifier = Modifier.testTag("settings_subtle_blur"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.BlurOn,
+                    title = "Navigation Bar Blur",
+                    subtitle = "Subtle frosted blur behind the bottom navigation bar",
+                    checked = prefs.navBlurEnabled,
+                    onCheckedChange = onSetNavBlur,
+                    modifier = Modifier.testTag("settings_nav_blur"),
+                )
+                SettingsDivider()
+                SettingsToggleRow(
+                    icon = Icons.Rounded.BlurOn,
+                    title = "Status Bar Scrim Blur",
+                    subtitle = "Progressive blur behind the clock and battery while scrolling",
+                    checked = prefs.statusBarBlurEnabled,
+                    onCheckedChange = onSetStatusBarBlur,
+                    modifier = Modifier.testTag("settings_status_bar_blur"),
                 )
             }
         }

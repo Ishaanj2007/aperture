@@ -774,6 +774,8 @@ fun SettingsScreen(
                         },
                         onSetAmoledBlack = viewModel::setAmoledBlack,
                         onSetSubtleBlur = viewModel::setSubtleBlur,
+                        onSetNavBlur = viewModel::setNavBlur,
+                        onSetStatusBarBlur = viewModel::setStatusBarBlur,
                     )
                 }
 

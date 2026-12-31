@@ -106,6 +106,7 @@ import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalNavBlur
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.TvMinimalBringIntoViewSpec
 import com.aperture.app.ui.components.LocalSubtleBlur
@@ -834,7 +835,7 @@ private fun PersistentBottomNavBlur(
     val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
     val isLightPalette = ApertureColors.IsLight
     val pureBlackColor = ApertureColors.PureBlack
-    val useBackdropBlur = LocalSubtleBlur.current && (useGlassUi || isIos)
+    val useBackdropBlur = LocalSubtleBlur.current && LocalNavBlur.current && (useGlassUi || isIos)
 
     val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
         HazeStyle(

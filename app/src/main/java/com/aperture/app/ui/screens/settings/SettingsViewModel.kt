@@ -269,6 +269,14 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateSubtleBlur(enabled)
     }
 
+    fun setNavBlur(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateNavBlur(enabled)
+    }
+
+    fun setStatusBarBlur(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateStatusBarBlur(enabled)
+    }
+
     fun setUiStyle(style: String) = viewModelScope.launch {
         preferencesRepository.updateUiStyle(style)
     }

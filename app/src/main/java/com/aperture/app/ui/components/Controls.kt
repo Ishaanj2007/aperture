@@ -337,7 +337,7 @@ fun StatusBarScrim(
 ) {
     val baseColor = ApertureColors.PureBlack
     val isLight = ApertureColors.IsLight
-    val useHazeBlur = hazeState != null && LocalSubtleBlur.current && !LocalIsTv.current
+    val useHazeBlur = hazeState != null && LocalSubtleBlur.current && LocalStatusBarBlur.current && !LocalIsTv.current
 
     val targetAlpha by remember(listState) {
         derivedStateOf {
